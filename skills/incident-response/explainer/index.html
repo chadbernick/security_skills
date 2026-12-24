@@ -1,0 +1,918 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Incident Response, Explained</title>
+<script>document.documentElement.classList.add('js')</script>
+<style>
+:root{
+  color-scheme:dark;
+  --plane:#0d0d0d; --surface:#1a1a19; --surface-2:#232321; --line:#2c2c2a; --axis:#383835;
+  --ink:#f0efec; --ink-2:#c3c2b7; --muted:#898781; --gray:#52514e;
+  --blue:#3987e5; --blue-500:#256abf; --blue-600:#184f95;
+  --good:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b;
+  --ring:rgba(255,255,255,.10);
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --fs:clamp(17px,1.35vw,21px);
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:96px}
+body{margin:0;background:var(--plane);color:var(--ink);font:var(--fs)/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--blue)}
+code,pre{font-family:var(--mono)}
+code{font-size:.88em;background:var(--surface-2);border:1px solid var(--ring);border-radius:6px;padding:2px 8px;color:var(--ink);white-space:nowrap}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--sans)}
+.wrap{max-width:1400px;margin:0 auto;padding:0 28px}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+
+/* page chrome */
+.progress{position:fixed;inset:0 0 auto 0;height:3px;background:var(--blue);transform:scaleX(0);transform-origin:left;z-index:41}
+.top{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:40;display:flex;gap:4px;padding:5px;max-width:calc(100vw - 20px);overflow-x:auto;background:rgba(26,26,25,.86);backdrop-filter:blur(10px);border:1px solid var(--ring);border-radius:999px}
+.top a{font:600 calc(var(--fs) * 0.7647)/1 var(--sans);color:var(--ink-2);text-decoration:none;padding:.75em 1.05em;border-radius:999px;white-space:nowrap}
+.top a.on{background:var(--blue);color:#fff}
+
+/* motion */
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1);transition-delay:calc(var(--i,0)*90ms)}
+.js .reveal.in{opacity:1;transform:none}
+.js .draw{opacity:0;stroke-dasharray:var(--len,600);stroke-dashoffset:var(--len,600);transition:stroke-dashoffset 1.2s ease var(--d,.3s),opacity .2s linear var(--d,.3s)}
+.js .in .draw{opacity:1;stroke-dashoffset:0}
+.js .pop{opacity:0;transform:translateY(8px);transition:opacity .5s ease var(--d,.3s),transform .55s cubic-bezier(.2,.7,.2,1) var(--d,.3s)}
+.js .in .pop{opacity:1;transform:none}
+.flow{fill:none;stroke:var(--blue);stroke-width:2.5;stroke-dasharray:7 8;animation:flow 1s linear infinite}
+.flow.good{stroke:var(--good)}.flow.crit{stroke:var(--crit)}.flow.warn{stroke:var(--warn)}
+@keyframes flow{to{stroke-dashoffset:-15}}
+@keyframes pulse{50%{opacity:.25}}
+.pulse-dot{fill:var(--blue)}.pulse-dot.good{fill:var(--good)}.pulse-dot.crit{fill:var(--crit)}.pulse-dot.warn{fill:var(--warn)}
+.sonar{fill:none;stroke-width:1.8;transform-box:fill-box;transform-origin:center;animation:ring 2.1s ease-out infinite}
+.sonar.crit{stroke:var(--crit)}.sonar.blue{stroke:var(--blue)}.sonar.good{stroke:var(--good)}.sonar.warn{stroke:var(--warn)}
+@keyframes ring{0%{transform:scale(1);opacity:.75}100%{transform:scale(2.6);opacity:0}}
+
+/* structure */
+.hero{padding:110px 0 84px}
+.hero .lead{max-width:1240px;font-size:calc(var(--fs) * 1.08)}
+.hero .fig{margin-top:20px;padding:10px 28px}
+.kicker{font:650 calc(var(--fs) * 0.7647)/1.54 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin:0 0 20px}
+h1{font-size:clamp(38px,5vw,68px);line-height:1.16;letter-spacing:-.03em;font-weight:680;margin:0 0 24px;max-width:1300px}
+h1 .w{display:inline-block;white-space:nowrap}
+h2{font-size:clamp(36px,4.6vw,64px);line-height:1.17;letter-spacing:-.028em;font-weight:680;margin:0 0 24px;max-width:1300px}
+h3{font-size:clamp(26px,2.6vw,36px);line-height:1.27;letter-spacing:-.018em;font-weight:660;margin:11px 0 16px}
+h4{font-size:calc(var(--fs) * 0.9412);margin:0 0 9px;font-weight:650}
+.lead{font-size:calc(var(--fs) * 1.15);line-height:1.82;color:var(--ink-2);max-width:1180px;margin:0}
+.lead.one,.sub p.one{color:var(--ink)}
+.sec{padding:120px 0 104px;border-top:1px solid var(--line)}
+.sub{margin-top:96px}
+.sub .num{font:650 calc(var(--fs) * 0.7647)/1.1 var(--mono);letter-spacing:.12em;color:var(--muted)}
+.sub p{color:var(--ink-2);max-width:1080px;margin:0 0 11px}
+.sub p b{color:var(--ink)}
+.fig{margin:32px 0 0;background:var(--surface);border:1px solid var(--ring);border-radius:18px;padding:28px 28px}
+.fig figcaption{margin-top:20px;font-size:calc(var(--fs) * 0.7843);color:var(--muted);max-width:1160px}
+.scroller{overflow-x:auto}
+.scroller>svg{min-width:960px}
+.pts{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:13px;max-width:1100px}
+.pts li{position:relative;padding-left:28px;color:var(--ink-2);line-height:1.65}
+.pts li::before{content:"";position:absolute;left:4px;top:.65em;width:9px;height:9px;border-radius:2px;background:var(--blue)}
+.pts b{color:var(--ink);font-weight:600}
+.pts.big{font-size:calc(var(--fs) * 1.08);max-width:1220px}
+.kw-w,.kw-g,.kw-c{font-weight:600}
+.kw-w{color:var(--warn)}.kw-g{color:#24d124}.kw-c{color:#ff6b6b}
+
+/* svg text */
+.t-node{fill:var(--ink);font-size:25.5px;font-weight:650}
+.t-sub{fill:var(--ink-2);font-size:19.5px}
+.t-label{fill:var(--ink-2);font-size:18px;font-weight:650;letter-spacing:.08em}
+.t-state{fill:var(--muted);font-size:18px;font-weight:650;letter-spacing:.06em}
+.t-big{fill:var(--ink);font-size:34.5px;font-weight:680}
+.tick{fill:var(--muted);font-size:19px;font-variant-numeric:tabular-nums}
+.grid{stroke:var(--line);stroke-width:1}
+.axisl{stroke:var(--axis);stroke-width:1.5}
+
+/* badges, buttons */
+.ico{width:19px;height:19px;display:inline-block;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.badge{display:inline-flex;align-items:center;gap:8px;font-size:calc(var(--fs) * 0.7059);font-weight:650;line-height:1;padding:8px 12px;border-radius:999px;color:var(--ink);white-space:nowrap;background:var(--surface-2);border:1px solid var(--ring)}
+.badge .ico{color:var(--muted)}
+.badge.good{background:rgba(12,163,12,.16)}.badge.good .ico{color:var(--good)}
+.badge.warn{background:rgba(250,178,25,.14)}.badge.warn .ico{color:var(--warn)}
+.badge.serious{background:rgba(236,131,90,.16)}.badge.serious .ico{color:var(--serious)}
+.badge.crit{background:rgba(208,59,59,.2)}.badge.crit .ico{color:var(--crit)}
+.badge.info{background:rgba(57,135,229,.16)}.badge.info .ico{color:var(--blue)}
+.co{display:inline-flex;align-items:center;gap:8px;padding:3px 18px 3px 12px;border-radius:999px;background:var(--surface-2);border:1px solid color-mix(in srgb,var(--c,var(--muted)) 45%,transparent);color:var(--ink);font-weight:600;line-height:1.15;vertical-align:-.12em;white-space:nowrap}
+.co img{width:26px;height:26px;object-fit:contain;border-radius:5px;flex:none;display:block}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--ring);border-radius:12px;padding:4px;flex-wrap:wrap}
+.seg button,.btn{font:600 calc(var(--fs) * 0.8235)/1 var(--sans);color:var(--ink-2);background:transparent;border:0;border-radius:9px;padding:12px 18px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--blue);color:#fff}
+.btn{background:var(--surface-2);border:1px solid var(--ring);color:var(--ink)}
+.btn:hover{border-color:var(--muted)}
+.toolbar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:22px}
+.caption{min-height:1.76em;margin:20px 0 0;color:var(--ink);font-size:calc(var(--fs) * 0.9412);max-width:1160px}
+.legend{display:flex;flex-wrap:wrap;gap:10px 26px;font-size:calc(var(--fs) * 0.7647);color:var(--ink-2);margin:0 0 18px}
+.legend i{display:inline-block;width:26px;height:13px;border-radius:3px;margin-right:10px;vertical-align:middle}
+
+/* 1 hero loop */
+.lp rect{fill:var(--surface-2);stroke:var(--axis);stroke-width:1.8}
+.lp.you rect{stroke:var(--ink-2)}
+.lp.skill rect{stroke:var(--blue);fill:rgba(57,135,229,.12);animation:blue-glow 3.6s ease-in-out 1.4s infinite}
+.lp.msp rect{stroke:var(--good);fill:rgba(12,163,12,.12)}
+.lp.atk rect{stroke:var(--crit);fill:rgba(208,59,59,.12)}
+@keyframes blue-glow{0%,100%{fill:rgba(57,135,229,.12)}50%{fill:rgba(57,135,229,.22)}}
+.js .lp{opacity:0;transform:translateY(12px);transition:opacity .6s ease var(--d,.15s),transform .7s cubic-bezier(.2,.7,.2,1) var(--d,.15s)}
+.js .in .lp{opacity:1;transform:none}
+.never rect{fill:rgba(208,59,59,.10);stroke:rgba(208,59,59,.55);stroke-width:1.5}
+.never text{fill:var(--ink-2);font:650 17px/1 var(--mono)}
+.never line{stroke:var(--crit);stroke-width:2.5;transform-box:fill-box;transform-origin:left center}
+.js .never line{transform:scaleX(0);transition:transform .45s cubic-bezier(.2,.7,.2,1) calc(1s + var(--i,0)*120ms)}
+.js .in .never line{transform:scaleX(1)}
+.does rect{fill:rgba(57,135,229,.14);stroke:rgba(57,135,229,.6);stroke-width:1.5}
+.does text{fill:var(--ink);font:650 17px/1 var(--mono)}
+.js .does{opacity:0;transition:opacity .45s ease calc(.7s + var(--i,0)*90ms)}
+.js .in .does{opacity:1}
+
+/* 2 gap timeline */
+.lane-l{fill:var(--ink);font-size:21px;font-weight:650}
+.lane{stroke:var(--axis);stroke-width:2}
+.ev circle{stroke:var(--surface);stroke-width:2.5}
+.ev.a circle{fill:var(--crit)}.ev.r circle{fill:var(--blue)}.ev.m circle{fill:var(--good)}
+.ev text{fill:var(--ink-2);font-size:18.5px}
+.ev text.b{fill:var(--ink);font-weight:650}
+.js .ev{opacity:0;transform:translateY(8px);transition:opacity .5s ease var(--d,.3s),transform .55s cubic-bezier(.2,.7,.2,1) var(--d,.3s)}
+.js .in .ev{opacity:1;transform:none}
+.gapband{fill:rgba(250,178,25,.10);stroke:rgba(250,178,25,.45);stroke-dasharray:6 6}
+.js .gapband{transform-box:fill-box;transform-origin:left center;transform:scaleX(0);transition:transform 1.1s cubic-bezier(.2,.7,.2,1) .4s}
+.js .in .gapband{transform:scaleX(1)}
+.fails{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:26px}
+.fail{background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:18px 20px;font-size:calc(var(--fs) * 0.8235);color:var(--ink-2);line-height:1.55}
+.fail b{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.8824);margin-bottom:6px}
+.fail .badge{margin-bottom:12px}
+.js .fail{opacity:0;transform:translateY(10px);transition:opacity .45s ease calc(.15s + var(--i,0)*.12s),transform .5s cubic-bezier(.2,.7,.2,1) calc(.15s + var(--i,0)*.12s)}
+.js .in .fail,.js .fails.in .fail{opacity:1;transform:none}
+
+/* 3 loop steps */
+.steps{counter-reset:s;list-style:none;padding:0;margin:26px 0 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.steps li{counter-increment:s;background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:16px 18px;font-size:calc(var(--fs) * 0.8235);color:var(--ink-2);line-height:1.6}
+.steps li::before{content:"0" counter(s);display:block;font:650 calc(var(--fs) * 0.7059)/1 var(--mono);color:var(--blue);margin-bottom:11px}
+.steps b{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.8824);margin-bottom:5px}
+.steps code{white-space:normal;font-size:calc(var(--fs) * 0.6667)}
+.js .steps li{opacity:0;transform:translateY(10px);transition:opacity .45s ease calc(.1s + var(--i,0)*.09s),transform .5s cubic-bezier(.2,.7,.2,1) calc(.1s + var(--i,0)*.09s)}
+.js .in .steps li,.js .steps.in li{opacity:1;transform:none}
+
+/* now / hold board */
+.nh{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.nh h4{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.nh .col{background:var(--plane);border:1px solid var(--line);border-radius:14px;padding:18px}
+.nh .col.now{border-color:rgba(57,135,229,.5)}
+.nh .col.hold{border-color:rgba(250,178,25,.5)}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{font:600 calc(var(--fs) * 0.7059)/1.25 var(--mono);padding:10px 12px;border-radius:10px;background:var(--surface-2);border:1px solid var(--ring);color:var(--ink);cursor:default;transition:opacity .3s,transform .3s}
+.chip small{display:block;font:500 calc(var(--fs) * 0.5882)/1.3 var(--sans);color:var(--muted);margin-top:3px}
+.chip.e-read-only{border-left:4px solid var(--gray)}
+.chip.e-additive{border-left:4px solid var(--blue-500)}
+.chip.e-reversible{border-left:4px solid var(--blue)}
+.chip.e-irreversible{border-left:4px solid var(--crit)}
+.chip.e-external{border-left:4px solid var(--warn)}
+.chip.dim{opacity:.18}
+
+/* gate simulator */
+.sim{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:start}
+.sim label{display:flex;gap:12px;align-items:center;font-size:calc(var(--fs) * 0.8235);color:var(--ink-2);margin:10px 0;cursor:pointer}
+.sim input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue)}
+.sim select{font:600 calc(var(--fs) * 0.7843)/1.2 var(--mono);background:var(--surface-2);color:var(--ink);border:1px solid var(--ring);border-radius:10px;padding:10px 12px;width:100%}
+.sim .meta{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.sim .act{font-size:calc(var(--fs) * 0.7843);color:var(--ink-2);margin:8px 0 14px}
+.term{background:var(--plane);border:1px solid var(--ring);border-radius:14px;overflow:hidden}
+.term-bar{display:flex;align-items:center;gap:8px;padding:13px 16px;border-bottom:1px solid var(--line);font:600 calc(var(--fs) * 0.7059)/1 var(--mono);color:var(--muted)}
+.term-bar i{width:12px;height:12px;border-radius:50%;background:var(--axis)}
+.term-bar span{margin-left:8px}
+.term pre{margin:0;padding:20px 22px 24px;min-height:200px;font:19.5px/1.65 var(--mono);white-space:pre-wrap;word-break:break-word;color:var(--ink-2)}
+.term .p{color:var(--blue)}
+.term .ok{color:#24d124}.term .no{color:#ff6b6b}.term .wn{color:var(--warn)}.term .cm{color:var(--ink)}
+.gates{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:28px}
+.gate{background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:18px 20px}
+.gate b{display:block;font-size:calc(var(--fs) * 0.8824);margin:10px 0 6px}
+.gate p{margin:0;font-size:calc(var(--fs) * 0.7843);color:var(--ink-2);line-height:1.55}
+.js .gate{opacity:0;transform:translateY(10px);transition:opacity .45s ease calc(.1s + var(--i,0)*.1s),transform .5s cubic-bezier(.2,.7,.2,1) calc(.1s + var(--i,0)*.1s)}
+.js .in .gate,.js .gates.in .gate{opacity:1;transform:none}
+
+/* sweep */
+.fmt{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.fmt div{display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:12px;background:var(--surface-2);border:1px solid var(--ring);font-size:calc(var(--fs) * 0.7843);font-weight:600}
+.fmt img{width:26px;height:26px;object-fit:contain;border-radius:5px}
+.fmt .tag{margin-left:auto;font:600 calc(var(--fs) * 0.5882)/1 var(--mono);color:var(--muted)}
+.js .fmt div{opacity:0;transform:translateY(8px);transition:opacity .4s ease calc(var(--i,0)*45ms),transform .45s cubic-bezier(.2,.7,.2,1) calc(var(--i,0)*45ms)}
+.js .in .fmt div{opacity:1;transform:none}
+.find{display:grid;gap:8px;margin:0;padding:20px 22px 24px;min-height:360px;font:19px/1.5 var(--mono)}
+.find .row{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;align-items:baseline;opacity:0;transform:translateX(-8px);transition:opacity .35s,transform .4s}
+.find .row.on{opacity:1;transform:none}
+.find .sv{font-weight:700;text-transform:uppercase;font-size:calc(var(--fs) * 0.6275);letter-spacing:.06em}
+.sv.critical{color:#ff6b6b}.sv.high{color:var(--serious)}.sv.medium{color:var(--warn)}
+.find .tt{color:var(--ink)}
+.find .ac{color:var(--muted);font-size:calc(var(--fs) * 0.6471);display:block}
+
+/* coverage */
+.cov{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.tile{background:var(--surface-2);border:1px solid var(--ring);border-radius:12px;padding:14px 16px}
+.tile b{display:flex;align-items:center;gap:10px;font-size:calc(var(--fs) * 0.8235)}
+.tile b img{width:24px;height:24px;object-fit:contain;border-radius:5px}
+.tile p{margin:6px 0 0;font-size:calc(var(--fs) * 0.7255);color:var(--ink-2);line-height:1.5}
+.tile.hot{border-color:rgba(236,131,90,.55)}
+.js .tile{opacity:0;transform:translateY(10px);transition:opacity .4s ease calc(var(--i,0)*35ms),transform .45s cubic-bezier(.2,.7,.2,1) calc(var(--i,0)*35ms)}
+.js .in .tile{opacity:1;transform:none}
+
+/* outputs */
+.docs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.doc{background:var(--plane);border:1px solid var(--ring);border-radius:14px;overflow:hidden}
+.doc .term-bar{font-size:calc(var(--fs) * 0.6667)}
+.doc pre{margin:0;padding:16px 18px 20px;font:17px/1.6 var(--mono);color:var(--ink-2);white-space:pre-wrap}
+.doc pre b{color:var(--ink)}
+.doc .who{padding:12px 18px;border-top:1px solid var(--line);font-size:calc(var(--fs) * 0.7059);color:var(--muted)}
+
+/* rollout */
+.road{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:26px;position:relative}
+.road .m{background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:18px 20px}
+.road .when{font:650 calc(var(--fs) * 0.7059)/1.4 var(--mono);letter-spacing:.08em;color:var(--blue);text-transform:uppercase}
+.road b{display:block;font-size:calc(var(--fs) * 0.902);margin:8px 0 6px}
+.road p{margin:0;font-size:calc(var(--fs) * 0.7647);color:var(--ink-2);line-height:1.55}
+.road .ev2{margin-top:12px;font-size:calc(var(--fs) * 0.6863);color:var(--muted)}
+.js .road .m{opacity:0;transform:translateY(10px);transition:opacity .45s ease calc(.1s + var(--i,0)*.14s),transform .5s cubic-bezier(.2,.7,.2,1) calc(.1s + var(--i,0)*.14s)}
+.js .in .road .m,.js .road.in .m{opacity:1;transform:none}
+.cmds{display:grid;gap:12px;margin-top:26px}
+.cmd{display:flex;gap:14px;align-items:center;justify-content:space-between;background:var(--plane);border:1px solid var(--ring);border-radius:12px;padding:12px 14px 12px 18px;font:19px/1.4 var(--mono);color:var(--ink)}
+.cmd span.c{overflow-x:auto;white-space:nowrap}
+.cmd .p{color:var(--blue);margin-right:10px}
+.cmd .btn{font-size:calc(var(--fs) * 0.6667);padding:9px 14px;flex:none}
+.cta{display:flex;justify-content:space-between;align-items:center;gap:28px;flex-wrap:wrap;margin-top:32px;background:var(--surface);border:1px solid var(--blue);border-radius:18px;padding:30px 32px}
+.cta p{margin:9px 0 0;color:var(--ink-2);max-width:920px}
+.cta h3{margin:0;font-size:calc(var(--fs) * 1.4)}
+details.more{margin-top:18px;font-size:calc(var(--fs) * 0.8235)}
+details.more summary{cursor:pointer;color:var(--ink-2);width:max-content}
+table{border-collapse:collapse;width:100%;font-size:calc(var(--fs) * 0.7843);margin-top:12px}
+th,td{text-align:left;padding:11px 18px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:calc(var(--fs) * 0.6667);letter-spacing:.06em;text-transform:uppercase}
+
+footer{border-top:1px solid var(--line);padding:48px 0 80px;font-size:calc(var(--fs) * 0.7647);color:var(--muted)}
+footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 26px}
+.tip{position:fixed;left:0;top:0;z-index:50;pointer-events:none;background:#000;border:1px solid var(--ring);border-radius:10px;padding:10px 14px;font-size:calc(var(--fs) * 0.7451);line-height:1.55;max-width:440px;opacity:0;transition:opacity .15s}
+.tip.on{opacity:1}
+.tip b{display:block;color:var(--ink)}
+.tip span{color:var(--muted)}
+
+@media(max-width:1020px){
+  .hero{padding:110px 0 68px}.sec{padding:84px 0 72px}.sub{margin-top:68px}.fig{padding:20px 18px}
+  .fails,.gates,.road{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nh,.sim,.cov,.docs{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .fails,.gates,.road,.steps{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  html{scroll-behavior:auto}
+  .js .reveal,.js .lp,.js .does,.js .ev,.js .fail,.js .steps li,.js .gate,.js .fmt div,.js .tile,.js .road .m,.js .pop{opacity:1;transform:none}
+  .js .never line,.js .gapband{transform:scaleX(1)}
+  .find .row{opacity:1;transform:none}
+  .pulse-dot,.sonar{display:none}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.6l3.1 3.1L13 4.8"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 16 16"><path d="M8 2.4l6 10.6H2z"/><path d="M8 6.6v3"/><path d="M8 11.4v.1"/></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.4v3.4"/><path d="M8 5.1v.1"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 16 16"><path d="M5 8V3.6a1 1 0 0 1 2 0V7"/><path d="M7 6.6V2.8a1 1 0 0 1 2 0v3.8"/><path d="M9 6.4V3.6a1 1 0 0 1 2 0V8"/><path d="M11 6.6a1 1 0 0 1 2 0v2.6a4.6 4.6 0 0 1-4.6 4.6H8a4 4 0 0 1-3.1-1.5L2.6 9.6a1 1 0 0 1 1.5-1.3L5 9.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.6V8l2.4 1.6"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 16 16"><path d="M4.2 2.5h2l1 3-1.4 1a7 7 0 0 0 3.7 3.7l1-1.4 3 1v2a1.5 1.5 0 0 1-1.6 1.5A10.5 10.5 0 0 1 2.7 4.1 1.5 1.5 0 0 1 4.2 2.5z"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 16 16"><path d="M8 2.5v11M4 13.5h8M3 5h10"/><path d="M3 5l-1.6 4a1.8 1.8 0 0 0 3.2 0z"/><path d="M13 5l-1.6 4a1.8 1.8 0 0 0 3.2 0z"/></symbol>
+    <marker id="ah-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c3c2b7"/></marker>
+    <marker id="ah-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3987e5"/></marker>
+    <marker id="ah-good" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#0ca30c"/></marker>
+    <marker id="ah-crit" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d03b3b"/></marker>
+  </defs>
+</svg>
+
+<div class="progress" id="progress"></div>
+<nav class="top" id="top-nav" aria-label="Sections">
+  <a href="#what" class="on">What it is</a>
+  <a href="#gap">The first hours</a>
+  <a href="#how">How it works</a>
+  <a href="#gates">Safety gates</a>
+  <a href="#sweep">Log sweep</a>
+  <a href="#cover">Coverage</a>
+  <a href="#start">Get started</a>
+</nav>
+
+<!-- 1. WHAT IT IS -->
+<header class="hero" id="what" data-sec>
+  <div class="wrap">
+    <p class="kicker">Incident response skill</p>
+    <h1 id="hero-title" data-text="The first hours after a breach decide the rest.">The first hours after a breach decide the rest.</h1>
+    <p class="lead one">This skill gives a company's own IT team a <span class="kw-g">checklist and a scribe</span> for those hours, and for however long it takes an <span class="kw-g">MSP or IR firm</span> to take over. Then it <span class="kw-g">hands over cleanly</span>.</p>
+    <figure class="fig reveal">
+      <div class="scroller">
+        <svg viewBox="0 0 1280 560" role="img" aria-label="The loop: your team runs commands and exports logs; the skill keeps the case, sweeps logs, says the next safe step, refuses unsafe steps and writes status updates; the MSP receives a handoff package. The skill never touches your systems, never uses the network and never deletes anything.">
+          <path class="flow" d="M352,206 L452,206" marker-end="url(#ah-blue)"/>
+          <path class="flow" d="M452,262 L352,262" marker-end="url(#ah-blue)"/>
+          <path class="flow good" d="M828,234 L928,234" marker-end="url(#ah-good)"/>
+          <circle class="pulse-dot" r="4.5"><animateMotion dur="1.4s" repeatCount="indefinite" path="M352,206 L450,206"/></circle>
+          <circle class="pulse-dot" r="4.5"><animateMotion dur="1.4s" begin=".6s" repeatCount="indefinite" path="M452,262 L354,262"/></circle>
+          <circle class="pulse-dot good" r="4.5"><animateMotion dur="1.4s" begin=".3s" repeatCount="indefinite" path="M828,234 L926,234"/></circle>
+          <text class="t-state" x="402" y="190" text-anchor="middle">LOGS, OUTPUT</text>
+          <text class="t-state" x="402" y="292" text-anchor="middle">NEXT STEP</text>
+          <text class="t-state" x="878" y="216" text-anchor="middle">HANDOFF</text>
+
+          <g class="lp you" style="--d:.1s"><rect x="16" y="96" width="336" height="276" rx="16"/>
+            <text class="t-label" x="40" y="136">YOUR TEAM</text>
+            <text class="t-node" x="40" y="182">IT generalists</text>
+            <text class="t-sub" x="40" y="216">run every command</text>
+            <text class="t-sub" x="40" y="244">export the logs</text>
+            <text class="t-sub" x="40" y="272">decide and approve</text>
+            <text class="t-state" x="40" y="340">IC · SCRIBE · TECH LEAD</text></g>
+
+          <g class="lp skill" style="--d:.35s"><rect x="452" y="56" width="376" height="356" rx="18"/>
+            <text class="t-label" x="476" y="96">THE SKILL</text>
+            <text class="t-big" x="476" y="144">Checklist + scribe</text>
+            <g class="does" style="--i:0"><rect x="476" y="170" width="148" height="38" rx="19"/><text x="550" y="195" text-anchor="middle">case file</text></g>
+            <g class="does" style="--i:1"><rect x="636" y="170" width="168" height="38" rx="19"/><text x="720" y="195" text-anchor="middle">log sweep</text></g>
+            <g class="does" style="--i:2"><rect x="476" y="220" width="190" height="38" rx="19"/><text x="571" y="245" text-anchor="middle">DO NOW plan</text></g>
+            <g class="does" style="--i:3"><rect x="678" y="220" width="126" height="38" rx="19"/><text x="741" y="245" text-anchor="middle">4 gates</text></g>
+            <g class="does" style="--i:4"><rect x="476" y="270" width="148" height="38" rx="19"/><text x="550" y="295" text-anchor="middle">sitreps</text></g>
+            <g class="does" style="--i:5"><rect x="636" y="270" width="168" height="38" rx="19"/><text x="720" y="295" text-anchor="middle">evidence</text></g>
+            <text class="t-sub" x="476" y="350">Python 3.11, standard library only</text>
+            <text class="t-sub" x="476" y="378">runs on the IC's laptop</text></g>
+
+          <g class="lp msp" style="--d:.6s"><rect x="928" y="96" width="336" height="276" rx="16"/>
+            <text class="t-label" x="952" y="136">MSP / IR FIRM</text>
+            <text class="t-node" x="952" y="182">Takes over</text>
+            <text class="t-sub" x="952" y="216">what happened</text>
+            <text class="t-sub" x="952" y="244">what you changed</text>
+            <text class="t-sub" x="952" y="272">evidence, with hashes</text>
+            <text class="t-state" x="952" y="340">HANDOFF.md</text></g>
+
+          <text class="t-label" x="640" y="462" text-anchor="middle">THE SKILL NEVER</text>
+          <g class="never" style="--i:0"><rect x="150" y="484" width="300" height="42" rx="21"/><text x="300" y="511" text-anchor="middle">touches your systems</text><line x1="168" y1="505" x2="432" y2="505"/></g>
+          <g class="never" style="--i:1"><rect x="470" y="484" width="300" height="42" rx="21"/><text x="620" y="511" text-anchor="middle">uses the network</text><line x1="488" y1="505" x2="752" y2="505"/></g>
+          <g class="never" style="--i:2"><rect x="790" y="484" width="340" height="42" rx="21"/><text x="960" y="511" text-anchor="middle">deletes or contains anything</text><line x1="808" y1="505" x2="1112" y2="505"/></g>
+        </svg>
+      </div>
+    </figure>
+    <ul class="pts big">
+      <li><b>Who it's for:</b> a portfolio company's IT team on the bridge at 2 a.m., when the security lead may not be there and the <span class="kw-w">MSP isn't fully engaged yet</span>.</li>
+      <li><b>What it does:</b> prints the exact command for each step, says where to run it, <span class="kw-g">records who approved it</span>, and refuses the steps that would destroy evidence or break production.</li>
+      <li><b>What it doesn't do:</b> it never runs a command against your systems. <span class="kw-g">Your people do</span>, and the skill keeps the record.</li>
+    </ul>
+  </div>
+</header>
+
+<main>
+
+<!-- 2. THE GAP -->
+<section class="sec" id="gap" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">The first hours</p>
+    <h2 class="reveal">Attackers move in minutes. Help can be days or weeks away.</h2>
+    <p class="lead reveal one">When attacks hit many companies at once, MSPs and IR firms run out of people. Between finding out and someone taking over, a team working alone makes the <span class="kw-w">mistakes that are hardest to undo</span>.</p>
+    <figure class="fig reveal">
+      <div class="scroller">
+        <svg viewBox="0 0 1280 400" role="img" aria-label="Illustrative timeline: the attacker lane shows first contact, privileged access in under three hours for agentic attacks (FBI), and data taken. The responder lane shows discovery, calls and containment. The MSP lane shows the MSP fully engaged hours, days or weeks later. The gap between discovery and MSP engagement is highlighted.">
+          <rect class="gapband" x="420" y="40" width="560" height="300" rx="10"/>
+          <text class="t-label" x="700" y="30" text-anchor="middle" fill="#fab219" style="fill:#fab219">THE GAP THIS SKILL COVERS</text>
+          <text class="lane-l" x="20" y="102">Attacker</text>
+          <text class="lane-l" x="20" y="202">Your team</text>
+          <text class="lane-l" x="20" y="302">MSP / IR firm</text>
+          <line class="lane" x1="180" y1="96" x2="1260" y2="96"/>
+          <line class="lane" x1="180" y1="196" x2="1260" y2="196"/>
+          <line class="lane" x1="180" y1="296" x2="1260" y2="296"/>
+          <circle class="pulse-dot crit" r="4.5"><animateMotion dur="3.2s" repeatCount="indefinite" path="M200,96 L1240,96"/></circle>
+          <g class="ev a" style="--d:.3s"><circle cx="220" cy="96" r="11"/><text class="b" x="220" y="134" text-anchor="middle">first contact</text></g>
+          <g class="ev a" style="--d:.5s"><circle class="sonar crit" cx="560" cy="96" r="11"/><circle cx="560" cy="96" r="11"/><text class="b" x="560" y="134" text-anchor="middle">privileged access</text><text x="560" y="158" text-anchor="middle">under 3 h for agentic attacks</text></g>
+          <g class="ev a" style="--d:.7s"><circle cx="860" cy="96" r="11"/><text class="b" x="860" y="134" text-anchor="middle">data out, backups hit</text></g>
+          <g class="ev r" style="--d:.9s"><circle class="sonar blue" cx="440" cy="196" r="11"/><circle cx="440" cy="196" r="11"/><text class="b" x="440" y="234" text-anchor="middle">discovery</text></g>
+          <g class="ev r" style="--d:1.05s"><circle cx="600" cy="196" r="11"/><text class="b" x="600" y="234" text-anchor="middle">calls, exports</text></g>
+          <g class="ev r" style="--d:1.2s"><circle cx="780" cy="196" r="11"/><text class="b" x="780" y="234" text-anchor="middle">reversible containment</text></g>
+          <g class="ev m" style="--d:1.4s"><circle class="sonar good" cx="980" cy="296" r="11"/><circle cx="980" cy="296" r="11"/><text class="b" x="980" y="334" text-anchor="middle">MSP fully engaged</text><text x="980" y="358" text-anchor="middle">hours, days or weeks later</text></g>
+          <g class="ev m" style="--d:1.6s"><circle cx="1180" cy="296" r="11"/><text class="b" x="1180" y="334" text-anchor="middle">eradicate, rebuild</text></g>
+          <text class="tick" x="1260" y="390" text-anchor="end">illustrative, not to scale</text>
+        </svg>
+      </div>
+      <figcaption>The "under three hours" figure is the FBI's, for intrusions run with agentic frameworks such as ARTEX. A retainer's SLA says when someone calls back, not when a team is working your case. During a widespread campaign that can be weeks. The Day-0 profile records your contract, and the plan is built for a long wait.</figcaption>
+    </figure>
+
+    <div class="fails reveal">
+      <div class="fail" style="--i:0"><span class="badge warn"><svg class="ico"><use href="#i-phone"/></svg>Stall</span><b>Hunting for phone numbers</b>Nobody knows the MSP hotline, the policy number, or who can approve taking a server down.</div>
+      <div class="fail" style="--i:1"><span class="badge crit"><svg class="ico"><use href="#i-alert"/></svg>Lost evidence</span><b>Wiping or rebooting first</b>"Cleaning up" destroys how they got in and what they took, and the insurer and counsel will ask.</div>
+      <div class="fail" style="--i:2"><span class="badge crit"><svg class="ico"><use href="#i-hand"/></svg>Too early</span><b>Rebuilding before the experts arrive</b>Resetting krbtgt, deleting accounts or restoring backups before scoping breaks production and tips off the attacker.</div>
+      <div class="fail" style="--i:3"><span class="badge warn"><svg class="ico"><use href="#i-clock"/></svg>Too slow</span><b>Waiting while money moves</b>In a payment fraud, a bank can only freeze funds still sitting in the receiving account. Mailbox cleanup can wait; the bank call can't.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. HOW IT WORKS -->
+<section class="sec" id="how" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">How it works</p>
+    <h2 class="reveal">Eight moves, from the first call to the handoff.</h2>
+    <p class="lead reveal one">With an AI assistant, the team says what's happening in plain words. Without one, each move is a <span class="kw-g">single command</span>.</p>
+    <ol class="steps reveal">
+      <li style="--i:0"><b>Day 0 profile</b>Contacts, MSP hotline and client id, insurer, counsel, bank fraud desk, out-of-band bridge. <code>ir.py profile init</code></li>
+      <li style="--i:1"><b>First hour</b>The contact card and a one-page "do this, don't do that". <code>ir.py first-hour</code></li>
+      <li style="--i:2"><b>Open the case</b>Type, environments, severity, IC. Pages the holding company when the rule matches. <code>ir.py open</code></li>
+      <li style="--i:3"><b>DO NOW plan</b>Only the steps that are safe to run without the MSP, each with its exact command. <code>ir.py plan --mode now</code></li>
+      <li style="--i:4"><b>Sweep the logs</b>Exported logs, read on the laptop, no network. <code>ir.py sweep</code></li>
+      <li style="--i:5"><b>Record each step</b>Who did it and who approved it. The gates live here. <code>ir.py step</code></li>
+      <li style="--i:6"><b>Sitrep every 30 min</b>Executives get a status update instead of joining the bridge. <code>ir.py sitrep</code></li>
+      <li style="--i:7"><b>Hand over</b>Contacts, containment in place, decisions, evidence with hashes. <code>ir.py handoff</code></li>
+    </ol>
+
+    <div class="sub">
+      <span class="num reveal">3.1</span>
+      <h3 class="reveal">DO NOW, or HOLD FOR MSP.</h3>
+      <p class="reveal one">Every step in the plan carries one of two tags. Pick an incident to see how its plan splits.</p>
+      <figure class="fig reveal">
+        <div class="toolbar">
+          <div class="seg" id="nh-seg" role="group" aria-label="Incident type">
+            <button type="button" data-k="bec" aria-pressed="true">BEC + wire fraud</button>
+            <button type="button" data-k="ransomware" aria-pressed="false">Ransomware</button>
+            <button type="button" data-k="cloud" aria-pressed="false">Stolen AWS key</button>
+          </div>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--gray)"></i>read-only</span>
+          <span><i style="background:var(--blue-500)"></i>additive</span>
+          <span><i style="background:var(--blue)"></i>reversible</span>
+          <span><i style="background:var(--crit)"></i>irreversible</span>
+          <span><i style="background:var(--warn)"></i>external</span>
+        </div>
+        <div class="nh">
+          <div class="col now"><h4><span class="badge info"><svg class="ico"><use href="#i-check"/></svg>DO NOW</span>your team, before the MSP</h4><div class="chips" id="nh-now"></div></div>
+          <div class="col hold"><h4><span class="badge warn"><svg class="ico"><use href="#i-lock"/></svg>HOLD FOR MSP</span>after they engage</h4><div class="chips" id="nh-hold"></div></div>
+        </div>
+        <p class="caption" id="nh-cap"></p>
+        <figcaption>A sample of real step ids from the plan. Hover or focus a step for what it does. Initial response covers triage, preservation, read-only scoping and reversible containment. Irreversible changes, eradication, rebuilds and regulatory notices wait for the MSP, apart from a few urgent exceptions such as locking down a compromised AWS root account.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 4. GATES -->
+<section class="sec" id="gates" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">Safety gates</p>
+    <h2 class="reveal">Sometimes it says no. That's the point.</h2>
+    <p class="lead reveal one">Four gates block the mistakes people make under pressure. Each one can be passed <span class="kw-g">legitimately</span>, and every pass is <span class="kw-g">on the record</span>.</p>
+
+    <div class="gates reveal">
+      <div class="gate" style="--i:0"><span class="badge info"><svg class="ico"><use href="#i-check"/></svg>--approved-by</span><b>Approval</b><p>Nothing that changes your environment is recorded without the IC's name. Afterwards, everyone knows who decided, and the MSP can tell your changes from the attacker's.</p></div>
+      <div class="gate" style="--i:1"><span class="badge warn"><svg class="ico"><use href="#i-lock"/></svg>needs</span><b>Preserve first</b><p>Isolating or wiping before the snapshot or log export is refused. With damage happening right now, the IC records an <code>--override-reason</code> and the handoff says so.</p></div>
+      <div class="gate" style="--i:2"><span class="badge serious"><svg class="ico"><use href="#i-hand"/></svg>stage</span><b>HOLD FOR MSP</b><p>Eradication, rebuilds and irreversible changes wait until the MSP is recorded as engaged, unless the IC overrides with a reason. If help is weeks away, the hold doesn't last forever: the IC decides, on the record.</p></div>
+      <div class="gate" style="--i:3"><span class="badge crit"><svg class="ico"><use href="#i-scale"/></svg>insider</span><b>Legal first</b><p>In an insider case, no step past triage, and no log sweep, runs until counsel's authorization is recorded. It can't be skipped.</p></div>
+    </div>
+
+    <div class="sub">
+      <span class="num reveal">4.1</span>
+      <h3 class="reveal">Try it.</h3>
+      <p class="reveal one">Pick a step, set the situation, and see what <code>ir.py step</code> would say. A plain <code>--note</code> is a comment and never opens a gate.</p>
+      <figure class="fig reveal">
+        <div class="sim">
+          <div>
+            <label for="sim-step" style="margin-top:0">Step</label>
+            <select id="sim-step"></select>
+            <div class="meta" id="sim-meta"></div>
+            <p class="act" id="sim-act"></p>
+            <label><input type="checkbox" id="c-appr">The IC approved it (<code>--approved-by</code>)</label>
+            <label><input type="checkbox" id="c-pres">Its preservation steps are done</label>
+            <label><input type="checkbox" id="c-msp">The MSP is engaged (<code>any-ir-firm</code> done)</label>
+            <label id="l-legal"><input type="checkbox" id="c-legal">Legal authorized the insider investigation</label>
+            <label><input type="checkbox" id="c-note">Add a routine <code>--note "done on web-01"</code></label>
+            <label><input type="checkbox" id="c-ovr">IC gives an <code>--override-reason</code> (active damage)</label>
+          </div>
+          <div class="term" aria-live="polite">
+            <div class="term-bar"><i></i><i></i><i></i><span>ir.py step</span></div>
+            <pre id="sim-out"></pre>
+          </div>
+        </div>
+        <figcaption>This mirrors the checks in <code>scripts/ir.py</code>, in the same order: insider gate, approval, preservation, then HOLD FOR MSP. An irreversible step can't override its preservation steps; they must be done, or skipped with a recorded reason.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 5. SWEEP -->
+<section class="sec" id="sweep" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">Log sweep</p>
+    <h2 class="reveal">Point it at a folder of exports. It finds the pattern.</h2>
+    <p class="lead reveal one">The sweep reads only the files you name, on the laptop, with <span class="kw-g">no network calls</span>. It looks for <span class="kw-w">machine-speed behaviour</span> as well as known indicators.</p>
+    <ul class="pts reveal">
+      <li><b>Behaviour:</b> bursts, route fuzzing, sequential record enumeration, password spraying, permission mapping, secret-read bursts, multi-region launches, control-plane changes chained faster than a person works.</li>
+      <li><b>Indicators:</b> published infrastructure, user agents and file artifacts. These go stale quickly, so <span class="kw-w">a clean sweep is never a clearance</span>.</li>
+      <li><b>Practical:</b> gzip read directly, rotated and per-region files analysed together, secrets in URLs redacted from findings.</li>
+    </ul>
+    <figure class="fig reveal">
+      <div class="fmt">
+        <div style="--i:0">Web access logs<span class="tag">nginx · Apache</span></div>
+        <div style="--i:1"><img src="icons/microsoft.png" alt="">IIS W3C logs<span class="tag">iis</span></div>
+        <div style="--i:2"><img src="icons/aws.png" alt="">CloudTrail<span class="tag">.json.gz</span></div>
+        <div style="--i:3"><img src="icons/microsoft.png" alt="">Entra sign-in + audit<span class="tag">Graph · LA</span></div>
+        <div style="--i:4"><img src="icons/google-g.png" alt="">Cloud Audit Logs<span class="tag">gcp-audit</span></div>
+        <div style="--i:5">Okta System Log<span class="tag">okta</span></div>
+        <div style="--i:6">Suricata eve.json<span class="tag">eve</span></div>
+        <div style="--i:7">EDR, proxy, DNS text<span class="tag">IOC match</span></div>
+      </div>
+    </figure>
+
+    <div class="sub">
+      <span class="num reveal">5.1</span>
+      <h3 class="reveal">A web probe that turned into a stolen cloud key.</h3>
+      <p class="reveal one">This is the sweep output from the <code>cloud-compromise</code> practice drill: one gzipped web log, one plain one, and three per-region CloudTrail files.</p>
+      <figure class="fig reveal" data-anim="find">
+        <div class="term">
+          <div class="term-bar"><i></i><i></i><i></i><span>ir.py sweep --input ./drill-practice/logs</span></div>
+          <div class="find" id="find"></div>
+        </div>
+        <div class="toolbar" style="margin:18px 0 0"><button class="btn" type="button" id="find-replay">Replay</button></div>
+        <figcaption>Synthetic data: documentation IP ranges and made-up accounts. The token in the enumerated URL shows as <code>{v}</code>: query values never reach the report.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 6. COVERAGE -->
+<section class="sec" id="cover" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">Coverage</p>
+    <h2 class="reveal">The incidents mid-sized companies actually get.</h2>
+    <p class="lead reveal one">Thirteen incident types, eleven environment guides, and over 200 plan steps, each tagged by effect and stage.</p>
+    <div class="cov">
+      <figure class="fig reveal">
+        <h4>Incident types</h4>
+        <div class="tiles">
+          <div class="tile hot" style="--i:0"><b>BEC + wire fraud</b><p>Bank recall and the FBI's fraud kill chain first, then Exchange and Gmail hunts.</p></div>
+          <div class="tile hot" style="--i:1"><b>Ransomware</b><p>Cloud-native and on-prem, with backup platforms protected before anyone restores.</p></div>
+          <div class="tile" style="--i:2"><b>Stolen credentials</b><p>Leaked keys, tokens and secrets in code. Rotation in dependency order.</p></div>
+          <div class="tile" style="--i:3"><b>Malware</b><p>Implants and RATs: memory first, then isolate.</p></div>
+          <div class="tile" style="--i:3"><b>Malicious OAuth app</b><p>Illicit consent and credentials added to existing apps.</p></div>
+          <div class="tile" style="--i:4"><b>Web compromise</b><p>Web shells, injection, IDOR, SSRF to metadata.</p></div>
+          <div class="tile" style="--i:5"><b>Data theft</b><p>Scope for notification, with counsel.</p></div>
+          <div class="tile" style="--i:6"><b>Supply chain</b><p>Vendor, MSP, CI/CD, malicious package.</p></div>
+          <div class="tile" style="--i:7"><b>Cryptomining</b><p>Cost first, and the credential that launched it.</p></div>
+          <div class="tile" style="--i:8"><b>DDoS</b><p>Availability first, evidence alongside.</p></div>
+          <div class="tile" style="--i:9"><b>Edge device</b><p>Firewalls and VPN gateways. Never reboot; vendor case first.</p></div>
+          <div class="tile" style="--i:10"><b>Insider</b><p>Legal authorizes every phase. Evidence only.</p></div>
+          <div class="tile hot" style="--i:11"><b>Agentic intrusion</b><p>ARTEX and similar frameworks: machine-speed, contain in parallel with scoping.</p></div>
+        </div>
+      </figure>
+      <figure class="fig reveal">
+        <h4>Environments</h4>
+        <div class="tiles">
+          <div class="tile" style="--i:0"><b><img src="icons/aws.png" alt="">AWS</b><p>IAM, EC2, S3, root takeover, STS, Security Incident Response.</p></div>
+          <div class="tile" style="--i:1"><b><img src="icons/microsoft.png" alt="">Entra, M365, Azure</b><p>Sign-ins, apps and consents, Exchange Online, Key Vault.</p></div>
+          <div class="tile" style="--i:2"><b><img src="icons/google-g.png" alt="">Google Cloud, Workspace</b><p>Deny policies, token revocation, Gmail and Drive.</p></div>
+          <div class="tile" style="--i:3"><b>Okta</b><p>System Log, sessions, API tokens, rogue IdPs.</p></div>
+          <div class="tile" style="--i:4"><b><img src="icons/tech-kubernetes.png" alt="">Kubernetes</b><p>Audit log, RBAC, quarantine labels.</p></div>
+          <div class="tile" style="--i:5"><b>Linux</b><p>Volatile capture, web shells, egress block.</p></div>
+          <div class="tile" style="--i:6"><b><img src="icons/apple-white.png" alt="">macOS</b><p>Info-stealers, launch agents, EDR isolation.</p></div>
+          <div class="tile" style="--i:7"><b><img src="icons/microsoft.png" alt="">Windows, AD</b><p>Triage images, IIS, krbtgt (held for the MSP).</p></div>
+          <div class="tile" style="--i:8"><b>GitHub, CI/CD</b><p>Audit log, secret scanning, revoke at the issuer.</p></div>
+          <div class="tile" style="--i:9"><b>Web app layer</b><p>WAF, rate limits, sessions, uploads.</p></div>
+          <div class="tile" style="--i:10"><b>Network appliances</b><p>Cisco, Palo Alto, Juniper, Fortinet forensic collection.</p></div>
+        </div>
+      </figure>
+    </div>
+
+    <div class="sub">
+      <span class="num reveal">6.1</span>
+      <h3 class="reveal">What lands on whose desk.</h3>
+      <p class="reveal one">The case file produces three documents, each written for a different reader.</p>
+      <div class="docs reveal">
+        <div class="doc"><div class="term-bar"><i></i><i></i><i></i><span>sitrep-0945Z.md</span></div>
+<pre><b>Sitrep: ACME-014 (Acme)</b>
+Severity P1 · IC Ida · MSP <b>not yet engaged</b>
+
+<b>Current status</b>
+- CFO mailbox taken over; payment recall
+  requested at 09:03
+
+<b>Decisions needed</b>
+- Approve az-inbox-disable
+- Counsel: warn the second customer?</pre>
+          <div class="who">Every 30 minutes, to the exec sponsor and the holding company</div></div>
+        <div class="doc"><div class="term-bar"><i></i><i></i><i></i><span>HANDOFF.md</span></div>
+<pre><b>Responder handoff: ACME-014</b>
+
+<b>Day-0 contacts</b>   IC, bridge, counsel, insurer
+<b>Containment in place now</b>
+- az-revoke-user since 09:31 (approved ida)
+<b>Done before preservation</b>   none
+<b>Decisions so far</b>   severity P2 -> P1 ...
+<b>Evidence manifest</b>   SHA-256, custody</pre>
+          <div class="who">To the MSP when they join, rebuilt at every shift change</div></div>
+        <div class="doc"><div class="term-bar"><i></i><i></i><i></i><span>report.md</span></div>
+<pre><b>Incident ACME-014: Acme</b>
+
+<b>Key findings</b>     from every sweep
+<b>Containment in place</b>
+<b>Safety gates overridden</b>   with reasons
+<b>Evidence</b>   4 items, integrity all OK,
+            handed to Example MDR
+<b>Timeline (UTC)</b>   every action and approver</pre>
+          <div class="who">For counsel, the insurer and the post-incident review</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7. GET STARTED -->
+<section class="sec" id="start" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">Get started</p>
+    <h2 class="reveal">An hour on Day 0. Thirty minutes to practise.</h2>
+    <p class="lead reveal one">Fill in the profile before anything goes wrong, then run a drill: synthetic logs, timed injects, the real tool, <span class="kw-g">one laptop, no cloud access</span>.</p>
+    <div class="cmds reveal">
+      <div class="cmd"><span class="c"><span class="p">$</span>python3 scripts/ir.py profile init --out ir-profile.toml</span><button class="btn copy" type="button" data-copy="python3 scripts/ir.py profile init --out ir-profile.toml" data-label="Copy">Copy</button></div>
+      <div class="cmd"><span class="c"><span class="p">$</span>python3 scripts/ir.py profile check --profile ir-profile.toml</span><button class="btn copy" type="button" data-copy="python3 scripts/ir.py profile check --profile ir-profile.toml" data-label="Copy">Copy</button></div>
+      <div class="cmd"><span class="c"><span class="p">$</span>python3 scripts/ir.py drill --scenario bec --out ./drill-practice</span><button class="btn copy" type="button" data-copy="python3 scripts/ir.py drill --scenario bec --out ./drill-practice" data-label="Copy">Copy</button></div>
+    </div>
+    <details class="more reveal">
+      <summary>Prompts that work well with an AI assistant</summary>
+      <table>
+        <thead><tr><th>Moment</th><th>Say</th></tr></thead>
+        <tbody>
+          <tr><td>Payment fraud</td><td>"A finance user fell for a phishing link and a wire went out an hour ago. Start an incident."</td></tr>
+          <tr><td>Cloud alert</td><td>"GuardDuty says an access key is being used from an unknown IP. Start a case: AWS, credential compromise."</td></tr>
+          <tr><td>Ransomware</td><td>"Files on the file server are being renamed to .locked. What do we do right now?"</td></tr>
+          <tr><td>Logs ready</td><td>"I've exported Entra sign-ins and CloudTrail to ./exports/. Sweep them and tell me what matters."</td></tr>
+          <tr><td>Every 30 min</td><td>"Write the sitrep for the CEO."</td></tr>
+          <tr><td>MSP joins</td><td>"The MSP just joined the bridge. Build the handoff."</td></tr>
+          <tr><td>Practice</td><td>"Run a drill with us." The assistant facilitates, one inject at a time.</td></tr>
+        </tbody>
+      </table>
+      <p class="caption" style="font-size:20px;color:var(--ink-2)">Give it file paths, never file contents with secrets in them.</p>
+    </details>
+
+    <div class="sub">
+      <span class="num reveal">7.1</span>
+      <h3 class="reveal">Rolling it out across a portfolio.</h3>
+      <p class="reveal one">Each company sends proof at each milestone. A verbal yes doesn't count.</p>
+      <div class="road reveal">
+        <div class="m" style="--i:0"><span class="when">Day 0</span><b>Profile ready</b><p>The contact card is printed for the IC and backup. The out-of-band chat group exists.</p><p class="ev2">Send: <code>profile check</code> output</p></div>
+        <div class="m" style="--i:1"><span class="when">Day 30</span><b>Logs exist</b><p>Retention confirmed. Entra sign-ins keep 7 days on the Free tier. Each source exported and swept once.</p><p class="ev2">Send: one sweep summary per source</p></div>
+        <div class="m" style="--i:2"><span class="when">Day 60</span><b>First drill</b><p>Thirty minutes with the IC, backup and a scribe. The MSP hotline called as "this is a drill".</p><p class="ev2">Send: HANDOFF.md, sitreps, debrief</p></div>
+        <div class="m" style="--i:3"><span class="when">Day 90</span><b>Readiness as code</b><p>Evidence storage, read-only responder roles, log archive and alerts reviewed from the Terraform and CloudFormation templates.</p><p class="ev2">Send: the change ticket, or a decision not to</p></div>
+      </div>
+    </div>
+
+    <div class="cta reveal">
+      <div><h3>Read the quickstart.</h3><p><code>README.md</code> in the skill folder is written for the IT director: what it is, Day 0 versus during an incident, and why the gates exist. <code>cookbook/walkthroughs.md</code> has three incidents worked minute by minute.</p></div>
+      <a class="btn" href="../README.md">Open README.md</a>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Sources the playbooks draw on (the skill's SOURCES.md has the full list):</p>
+    <ul>
+      <li><a href="https://csrc.nist.gov/pubs/sp/800/61/r3/final">NIST SP 800-61r3</a></li>
+      <li><a href="https://www.cisa.gov/sites/default/files/2024-08/Federal_Government_Cybersecurity_Incident_and_Vulnerability_Response_Playbooks_508C.pdf">CISA IR playbooks</a></li>
+      <li><a href="https://github.com/aws-samples/aws-incident-response-playbooks">aws-samples IR playbooks</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/defender-office-365/responding-to-a-compromised-email-account">Microsoft: compromised email account</a></li>
+      <li><a href="https://docs.cloud.google.com/docs/security/compromised-credentials">Google Cloud: compromised credentials</a></li>
+      <li><a href="https://www.ic3.gov/Outreach/Brochures/IC3-FFKC_Domestic.pdf">FBI IC3 Financial Fraud Kill Chain</a></li>
+      <li><a href="https://www.cisa.gov/resources-tools/resources/understanding-and-responding-distributed-denial-service-attacks">CISA/FBI DDoS guide</a></li>
+      <li><a href="https://developer.okta.com/docs/api/openapi/okta-management/management/tags/usersessions/other/revokeusersessions">Okta: revoke user sessions</a></li>
+    </ul>
+  </div>
+</footer>
+
+<div id="tip" class="tip" role="tooltip"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Build DOM with textContent only: no HTML strings anywhere on this page.
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const k in attrs) k === 'class' ? (e.className = attrs[k]) : e.setAttribute(k, attrs[k]);
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+};
+
+/* tooltip */
+const tip = $('#tip');
+function showTip(node, title, body) {
+  tip.replaceChildren(h('b', {}, title), h('span', {}, body));
+  tip.classList.add('on');
+  const r = node.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = r.left + r.width / 2 - tw / 2, y = r.top - th - 10;
+  x = Math.max(8, Math.min(x, innerWidth - tw - 8)); if (y < 8) y = r.bottom + 10;
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+const hideTip = () => tip.classList.remove('on');
+function bindTip(node, title, body) {
+  ['mouseenter', 'focus'].forEach(e => node.addEventListener(e, () => showTip(node, title, body)));
+  ['mouseleave', 'blur'].forEach(e => node.addEventListener(e, hideTip));
+}
+
+/* 1: title resolves from log-like noise */
+function scramble(el) {
+  if (RM) return;
+  const full = el.dataset.text, words = full.split(' '), NOISE = '0123456789abcdef:./-', D = 1400;
+  el.textContent = ''; el.setAttribute('aria-label', full);
+  const spans = words.map(() => { const s = h('span', { class: 'w', 'aria-hidden': 'true' }); el.append(s, ' '); return s; });
+  const total = full.replace(/ /g, '').length; let s0 = null, last = -1;
+  const f = ts => {
+    if (s0 === null) s0 = ts;
+    const p = Math.min((ts - s0) / D, 1), tick = Math.floor(ts / 45);
+    if (tick !== last || p === 1) {
+      last = tick; const k = p * total; let seen = 0;
+      words.forEach((wd, i) => { let o = ''; for (const ch of wd) { o += seen < k ? ch : NOISE[Math.random() * NOISE.length | 0]; seen++; } spans[i].textContent = o; });
+    }
+    if (p < 1) requestAnimationFrame(f);
+  };
+  requestAnimationFrame(f);
+}
+
+/* 3.1: DO NOW vs HOLD FOR MSP, sampled from scripts/runbooks.py */
+const STEPS = {
+  bec: [
+    ['bec-wire-recall', 'external', 'now', 'Call the bank\'s fraud desk for a recall, then file at ic3.gov.'],
+    ['bec-payment-freeze', 'reversible', 'now', 'Hold pending wires and bank-detail changes until confirmed by phone.'],
+    ['any-ir-firm', 'external', 'now', 'Call the MSP / IR retainer hotline; get a named lead and an ETA.'],
+    ['az-preserve-logs', 'read-only', 'now', 'Export Entra sign-in and audit logs and the Unified Audit Log.'],
+    ['az-bec-hunt', 'read-only', 'now', 'Inbox rules (incl. hidden), forwarding, delegates, transport rules, message trace.'],
+    ['any-handoff', 'external', 'now', 'Build the warm-handoff package when the MSP engages.'],
+    ['az-revoke-user', 'reversible', 'now', 'Disable the user and revoke refresh tokens and sessions.'],
+    ['az-bec-contain', 'reversible', 'now', 'Remove unapproved delegates and SendAs; disable rogue transport rules.'],
+    ['az-reset-user', 'irreversible', 'hold', 'Reset the password and re-register MFA after out-of-band verification.'],
+    ['any-rotate-blast', 'irreversible', 'hold', 'Rotate every credential reachable from the compromised account.'],
+    ['bec-warn-contacts', 'external', 'hold', 'Warn customers and vendors who got fraudulent instructions; counsel decides.'],
+    ['bec-harden', 'reversible', 'hold', 'Call-back verification, external forwarding blocked, DMARC p=reject.'],
+  ],
+  ransomware: [
+    ['any-backup-protect', 'reversible', 'now', 'Protect backup platforms first: audit log, cut management access, rotate admin.'],
+    ['win-volatile', 'read-only', 'now', 'Triage image: event logs, prefetch, amcache, registry, processes.'],
+    ['win-isolate', 'reversible', 'now', 'Network-isolate the host through the EDR. Keep it powered on.'],
+    ['aws-snapshot', 'additive', 'now', 'Snapshot every EBS volume on affected instances, tagged with the case id.'],
+    ['aws-ransom-scp', 'reversible', 'now', 'SCP denying key deletion, backup and snapshot deletion for all but IR.'],
+    ['any-ransom-decision', 'external', 'now', 'Don\'t contact or pay without counsel, the insurer and an OFAC check.'],
+    ['win-krbtgt', 'irreversible', 'hold', 'Reset krbtgt twice, with replication time in between.'],
+    ['win-rebuild', 'irreversible', 'hold', 'Rebuild from known-good media.'],
+    ['aws-rebuild', 'irreversible', 'hold', 'Replace compromised instances from clean images.'],
+    ['aws-restore', 'reversible', 'hold', 'Restore data from backups that predate the earliest intrusion.'],
+    ['any-regulators', 'external', 'hold', 'Notification duties and deadlines, with counsel.'],
+  ],
+  cloud: [
+    ['aws-whoami', 'read-only', 'now', 'Confirm which account and principal the CLI is using.'],
+    ['aws-iam-snapshot', 'read-only', 'now', 'Snapshot IAM and the credential report before anyone changes it.'],
+    ['aws-trail-export', 'additive', 'now', 'Copy CloudTrail to the locked evidence bucket.'],
+    ['aws-key-activity', 'read-only', 'now', 'When each suspect key was last used, and every call it made.'],
+    ['aws-deactivate-key', 'reversible', 'now', 'Deactivate (don\'t delete) each compromised access key.'],
+    ['aws-deny-user', 'reversible', 'now', 'Attach AWSDenyAll: blocks old and new sessions, keeps the user as evidence.'],
+    ['aws-root-lockdown', 'irreversible', 'now', 'Urgent exception: lock down a compromised root account immediately.'],
+    ['aws-remove-persistence', 'irreversible', 'hold', 'Remove attacker-created users, keys, roles and policies.'],
+    ['aws-rotate-secrets', 'irreversible', 'hold', 'Rotate every secret the principal read.'],
+    ['aws-miners-terminate', 'irreversible', 'hold', 'Terminate attacker-launched miners after listing them in every region.'],
+    ['aws-lift-containment', 'reversible', 'hold', 'Remove the deny policies only after rotation and rebuild.'],
+  ],
+};
+const CAPS = {
+  bec: 'Money first: the bank call is DO NOW, minutes after discovery. Resetting the account and notifying customers wait.',
+  ransomware: 'Isolate and protect backups now. krbtgt resets, rebuilds and restores wait for the people who will scope them.',
+  cloud: 'Deactivate and deny now; both are reversible. Deleting what the attacker made waits, except a compromised root account.',
+};
+function renderNH(k) {
+  const now = $('#nh-now'), hold = $('#nh-hold');
+  now.replaceChildren(); hold.replaceChildren();
+  STEPS[k].forEach(([id, eff, stg, what]) => {
+    const c = h('span', { class: 'chip e-' + eff, tabindex: '0' }, id, h('small', {}, eff));
+    bindTip(c, id + ' · ' + eff, what);
+    (stg === 'now' ? now : hold).append(c);
+  });
+  $('#nh-cap').textContent = CAPS[k];
+}
+function initNH() {
+  const btns = $$('#nh-seg button');
+  btns.forEach(b => b.addEventListener('click', () => {
+    btns.forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderNH(b.dataset.k);
+  }));
+  renderNH('bec');
+}
+
+/* 4.1: gate simulator, same order as record_step in scripts/ir.py */
+const SIM = [
+  { id: 'aws-isolate-ec2', eff: 'reversible', stage: 'now', needs: ['aws-snapshot'], act: 'Swap the instance\'s security groups for an isolation group.' },
+  { id: 'bec-wire-recall', eff: 'external', stage: 'now', needs: [], act: 'Call the bank\'s fraud desk and request a recall.' },
+  { id: 'okta-clear-sessions', eff: 'reversible', stage: 'now', needs: ['okta-preserve-logs'], act: 'Revoke the user\'s Okta sessions and OAuth tokens.' },
+  { id: 'win-krbtgt', eff: 'irreversible', stage: 'hold', needs: ['win-ad-hunt'], act: 'Reset krbtgt twice after a domain compromise.' },
+  { id: 'az-reset-user', eff: 'irreversible', stage: 'hold', needs: ['az-preserve-logs'], act: 'Reset the password and MFA of a compromised user.' },
+  { id: 'aws-root-lockdown', eff: 'irreversible', stage: 'now', needs: [], act: 'Lock down a compromised AWS root account (urgent exception).' },
+  { id: 'aws-insider-monitor', eff: 'additive', stage: 'now', needs: ['insider-legal-auth'], insider: true, act: 'Monitor-only tier for an insider: extra logging, no access change.' },
+];
+const GATED = new Set(['reversible', 'irreversible', 'external']);
+function simulate() {
+  const s = SIM[+$('#sim-step').value];
+  const C = id => $('#' + id).checked;
+  const appr = C('c-appr'), pres = C('c-pres'), msp = C('c-msp'), legal = C('c-legal'), note = C('c-note'), ovr = C('c-ovr');
+  $('#l-legal').style.display = s.insider ? '' : 'none';
+  const meta = $('#sim-meta'); meta.replaceChildren(
+    h('span', { class: 'badge ' + (s.eff === 'irreversible' ? 'crit' : s.eff === 'external' ? 'warn' : 'info') }, s.eff),
+    h('span', { class: 'badge ' + (s.stage === 'hold' ? 'warn' : 'info') }, s.stage === 'hold' ? 'HOLD FOR MSP' : 'DO NOW'),
+    s.needs.length ? h('span', { class: 'badge' }, 'needs ' + s.needs.join(', ')) : null);
+  $('#sim-act').textContent = s.act;
+  let cmd = 'ir.py step --id ACME-014 --step ' + s.id + ' --status done --by sam';
+  if (appr) cmd += ' --approved-by ida';
+  if (note) cmd += ' --note "done on web-01"';
+  if (ovr) cmd += ' --override-reason "encryption in progress"';
+  const out = $('#sim-out'); out.replaceChildren(h('span', { class: 'p' }, '$ '), h('span', { class: 'cm' }, cmd), '\n\n');
+  const say = (cls, text) => out.append(h('span', { class: cls }, text), '\n');
+  if (s.insider && !legal) return say('no', 'error: ' + s.id + ' is part of an insider investigation; record Legal\'s authorization first (insider-legal-auth, --approved-by COUNSEL).');
+  if (GATED.has(s.eff) && !appr) return say('no', 'error: ' + s.id + ' is ' + s.eff + '; record who approved it with --approved-by NAME');
+  const missing = s.needs.length && !(s.insider ? legal : pres);  // an insider step's only need is Legal
+  let bypassed = false;
+  if (missing && s.eff === 'irreversible') return say('no', 'error: ' + s.id + ' is irreversible and needs these done first: ' + s.needs.join(', ') + '. Mark them done, or skipped with a --note giving the IC\'s reason.');
+  if (missing && s.eff !== 'read-only') {
+    if (!ovr) return say('no', 'error: ' + s.id + ' normally comes after ' + s.needs.join(', ') + ' (evidence it changes or destroys). Do those first, or, if active damage means containing now, record the IC\'s decision with --override-reason "why preservation was bypassed".');
+    say('wn', 'warning: ' + s.id + ' recorded before ' + s.needs.join(', ') + '; preservation bypassed: encryption in progress'); bypassed = true;
+  }
+  const held = s.stage === 'hold' && GATED.has(s.eff) && !msp;
+  if (held && !ovr) return say('no', 'error: ' + s.id + ' is HOLD FOR MSP and the MSP / IR firm isn\'t recorded as engaged (any-ir-firm). Wait for them, or, if active damage forces it now, record the IC\'s reason with --override-reason.');
+  say('ok', s.id + ': done');
+  if (bypassed || held) say('wn', '\nlogged as a decision: Safety gate overridden for ' + s.id + ' (' + [bypassed && 'preservation', held && 'hold-for-msp'].filter(Boolean).join(', ') + ')');
+  if (note && !(bypassed || held)) say('cm', '\nthe note is kept as a comment; it unlocked nothing');
+}
+function initSim() {
+  const sel = $('#sim-step');
+  SIM.forEach((s, i) => sel.append(h('option', { value: String(i) }, s.id)));
+  [sel, ...$$('.sim input')].forEach(n => n.addEventListener('change', simulate));
+  simulate();
+}
+
+/* 5.1: sweep findings from the cloud-compromise drill */
+const FIND = [
+  ['critical', 'Machine-speed control-plane changes: 6 risky calls in 10 min', 'user/app-deploy · contain this principal first'],
+  ['high', 'Agentic intrusion pattern: 4 technique categories from one source within 30 min, peak 401/min', '203.0.113.66 · open the agentic playbook'],
+  ['high', 'Sequential object enumeration on /api/invoices/{n}?token={v}: 40 ids, 40 returned 2xx', '203.0.113.66 · each 2xx is a record that left'],
+  ['high', 'Cloud metadata address inside a request (SSRF/XXE to IMDS)', '203.0.113.66 · treat the instance role\'s credentials as stolen'],
+  ['high', 'Credential attack: 35 auth POSTs in 10 min', '203.0.113.66 · check for a success after the failures'],
+  ['high', 'Permission mapping with DryRun: 12 in 5 min', 'user/app-deploy · deactivate the key'],
+  ['high', 'Secrets read burst: 6 reads, 6 distinct', 'user/app-deploy · rotate every secret in the list'],
+  ['high', 'Instances launched in 3 regions, 3 GPU/accelerator instances', 'user/app-deploy · cryptomining playbook'],
+  ['high', 'Principal granted itself access: CreateAccessKey on its own user', 'user/app-deploy · persistence'],
+  ['medium', 'Route/directory fuzzing: 443 distinct paths, 91% 4xx', '203.0.113.66 · the paths that answered differently exist'],
+];
+let findRun = 0;
+function playFind() {
+  const box = $('#find'), me = ++findRun;
+  box.replaceChildren();
+  const rows = FIND.map(([sv, t, a]) => {
+    const r = h('div', { class: 'row' }, h('span', { class: 'sv ' + sv }, sv), h('span', {}, h('span', { class: 'tt' }, t), h('span', { class: 'ac' }, a)));
+    box.append(r); return r;
+  });
+  if (RM) return rows.forEach(r => r.classList.add('on'));
+  rows.forEach((r, i) => setTimeout(() => { if (me === findRun) r.classList.add('on'); }, 250 + i * 330));
+}
+
+/* page chrome */
+function initChrome() {
+  const bar = $('#progress'), links = $$('#top-nav a'), secs = $$('[data-sec]');
+  const onScroll = () => { const d = document.documentElement; bar.style.transform = 'scaleX(' + Math.min(1, d.scrollTop / Math.max(1, d.scrollHeight - d.clientHeight)) + ')'; };
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  const nav = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) links.forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#' + e.target.id));
+  }), { rootMargin: '-45% 0px -50% 0px' });
+  secs.forEach(s => nav.observe(s));
+  $$('.copy').forEach(b => b.addEventListener('click', async () => {
+    const text = b.dataset.copy;
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { const ta = h('textarea'); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    b.textContent = 'Copied'; setTimeout(() => { b.textContent = b.dataset.label; }, 1400);
+  }));
+  $('#find-replay').addEventListener('click', playFind);
+}
+
+/* boot */
+scramble($('#hero-title')); initNH(); initSim(); initChrome();
+const ANIM = { find: playFind };
+const io = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return; e.target.classList.add('in'); io.unobserve(e.target);
+}), { threshold: .08, rootMargin: '0px 0px -6% 0px' });
+$$('.reveal').forEach(n => io.observe(n));
+const ioA = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return; ioA.unobserve(e.target); ANIM[e.target.dataset.anim]();
+}), { threshold: .3 });
+$$('[data-anim]').forEach(n => ioA.observe(n));
+})();
+</script>
+</body>
+</html>

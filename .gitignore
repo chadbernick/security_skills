@@ -1,0 +1,18 @@
+# Reports and case folders name real hosts, users, paths and versions
+reports/
+**/reports/
+incidents/
+exposure-drill/
+drill-practice/
+
+# Company profiles and decision logs belong in the company's own records
+cve-profile.toml
+ir-profile.toml
+cve-decisions.jsonl
+
+# Local caches and env
+.cache/
+.env
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,76 @@
+{
+  "_about": "ARTEX / agentic offensive framework (AOF) indicators. Historical infrastructure observed in a past activity window: vet against current telemetry before blocking, and never treat a miss as a clearance. Behavioural signals (machine-speed bursts, iterative retries, several attack chains at once) are the durable detection; these static values are the cheap, easily-rotated layer.",
+  "_defanged": "IP and domain values are defanged ([.] for .) so mail, chat and AV scanners do not flag or link them. sweep.py and ir.py iocs refang on load.",
+  "_updated": "2026-12-22",
+  "sources": {
+    "fbi-flash": "FBI FLASH-20261113-001, Threat Overview of ARTEX Autonomous Penetration Testing Framework, 13 Nov 2026, TLP:CLEAR",
+    "msft-artex": "Microsoft Threat Intelligence, What defenders need to know about ARTEX, 25 Nov 2026, https://www.microsoft.com/en-us/security/blog/2026/11/25/what-defenders-need-to-know-artex-agentic-ai-framework-threat-actors-abuse/",
+    "cyderes": "Cyderes Howler Cell, ARTEX Unpacked: When an AI Pentest Agent Becomes the Attacker, Dec 2026, https://www.cyderes.com/howler-cell/artex"
+  },
+  "ips": [
+    {"value": "38[.]244[.]50[.]120", "context": "ARTEX host and open directory (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "144[.]172[.]64[.]60", "context": "ConnectWise campaign: sign-ins and Graph API activity in customer tenants", "source": "fbi-flash"},
+    {"value": "144[.]172[.]64[.]99", "context": "ConnectWise campaign: sign-ins and Graph API activity in customer tenants", "source": "fbi-flash"},
+    {"value": "144[.]172[.]64[.]128", "context": "ConnectWise campaign: sign-ins and Graph API activity in customer tenants", "source": "fbi-flash"},
+    {"value": "187[.]15[.]88[.]186", "context": "Graph API access via compromised apps (transient VPN IPs, 15-16 Oct 2026)", "source": "fbi-flash"},
+    {"value": "187[.]15[.]90[.]217", "context": "Graph API access via compromised apps (transient VPN IPs, 15-16 Oct 2026)", "source": "fbi-flash"},
+    {"value": "187[.]15[.]89[.]186", "context": "Graph API access via compromised apps (transient VPN IPs, 15-16 Oct 2026)", "source": "fbi-flash"},
+    {"value": "101[.]53[.]80[.]20", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "205[.]214[.]59[.]31", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "124[.]155[.]252[.]63", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "154[.]201[.]79[.]246", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "23[.]248[.]249[.]90", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "23[.]158[.]220[.]98", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "103[.]248[.]148[.]84", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "203[.]160[.]133[.]172", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "209[.]209[.]85[.]38", "context": "Proxy IP (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "199[.]19[.]95[.]66", "context": "WISP C2 node (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "199[.]19[.]95[.]67", "context": "WISP C2 node (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "199[.]19[.]95[.]68", "context": "WISP C2 node (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "91[.]92[.]240[.]238", "context": "ARTEX server (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "85[.]11[.]168[.]45", "context": "ARTEX server (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "178[.]16[.]54[.]129", "context": "ARTEX server (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "31[.]77[.]229[.]35", "context": "ARTEX server (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "85[.]11[.]167[.]52", "context": "C2 server (Storm-3358, active 6 Nov 2026)", "source": "fbi-flash"},
+    {"value": "198[.]211[.]104[.]54", "context": "Sorry ransomware status reporting (port 80), seen after NemesIIS exploitation; ARTEX link not independently established", "source": "cyderes"}
+  ],
+  "domains": [
+    {"value": "xcai[.]pro", "context": "LLM API reseller used by an ARTEX operator (South Korea financial campaign)", "source": "fbi-flash"},
+    {"value": "179[.]43[.]175[.]22[.]nip[.]io", "context": "FleetAgent V8 RAT WebSocket C2 (post NemesIIS exploitation)", "source": "cyderes"},
+    {"value": "webhook[.]site", "context": "ARTEX agents sent command output to rotating webhook.site endpoints; legitimate service, suspicious only from servers", "source": "fbi-flash", "weak": true},
+    {"value": "api[.]db-ip[.]com", "context": "Queried by agents to geolocate the victim; legitimate service", "source": "fbi-flash", "weak": true}
+  ],
+  "llm_api_hosts": [
+    {"value": "api.anthropic.com", "source": "fbi-flash"},
+    {"value": "api.deepseek.com", "source": "fbi-flash"},
+    {"value": "open.bigmodel.cn", "source": "fbi-flash"},
+    {"value": "api.x.ai", "source": "fbi-flash"}
+  ],
+  "_llm_api_note": "Outbound calls to LLM APIs are only meaningful from hosts that have no business making them (web servers, DB servers, build agents) and alongside other suspicious activity (FBI). Also look for self-hosted LLM gateways or resellers in egress: CLIProxyAPI, New API.",
+  "user_agents": [
+    {"prefix": "artex-enrich/", "context": "Short GET to each newly discovered web asset to read the page title; does not follow redirects", "source": "msft-artex"},
+    {"prefix": "norma/", "context": "Requests made by an agent's built-in web-fetch tool (not via shell tools)", "source": "msft-artex"}
+  ],
+  "tool_user_agents": ["sqlmap", "nuclei", "nikto", "gobuster", "ffuf", "wfuzz", "hydra", "dirbuster", "feroxbuster", "masscan", "zgrab", "nmap scripting engine", "headlesschrome", "playwright"],
+  "host_artifacts": [
+    {"value": "/opt/artex/", "context": "ARTEX install path on an operator server (useful if one of your hosts is being used as an ARTEX node)", "source": "cyderes"},
+    {"value": "WinUpdateE7RH", "context": "FleetAgent V8 HKCU Run key value", "source": "cyderes"},
+    {"value": "WinUpdateZUJS3", "context": "FleetAgent V8 scheduled task", "source": "cyderes"},
+    {"value": "WinComponentJVHZF", "context": "FleetAgent V8 scheduled task", "source": "cyderes"},
+    {"value": "ths75esvc.exe", "context": "FleetAgent V8 binary under %APPDATA%\\Microsoft\\EdgeUpdate\\ewzio2zs\\", "source": "cyderes"},
+    {"value": "v8agent.exe", "context": "FleetAgent V8 filename", "source": "cyderes"},
+    {"value": "FileEncryptor20.dll", "context": "Sorry ransomware .NET assembly", "source": "cyderes"},
+    {"value": "Global\\WinSingle", "context": "Sorry ransomware mutex", "source": "cyderes"},
+    {"value": ".sorry", "context": "Sorry ransomware encrypted-file extension", "source": "cyderes", "suffix": true},
+    {"value": ".tmpab", "context": "Sorry ransomware intermediate file (left if encryption was interrupted)", "source": "cyderes", "suffix": true},
+    {"value": ".tmpac", "context": "Sorry ransomware intermediate file (left if encryption was interrupted)", "source": "cyderes", "suffix": true}
+  ],
+  "tools": [
+    {"value": "chisel", "context": "Tunneling (T1572)", "source": "fbi-flash"},
+    {"value": "softether", "context": "Tunneling (T1572)", "source": "fbi-flash"},
+    {"value": "vshell", "context": "Open-source RAT", "source": "fbi-flash"},
+    {"value": "adaptixc2", "context": "Open-source C2", "source": "fbi-flash"},
+    {"value": "bloodalchemy", "context": "Backdoor seen communicating with C2 domains", "source": "fbi-flash"},
+    {"value": "cliproxyapi", "context": "Self-hosted LLM gateway / reseller software", "source": "fbi-flash"}
+  ]
+}

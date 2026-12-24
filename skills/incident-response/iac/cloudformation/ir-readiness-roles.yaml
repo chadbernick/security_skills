@@ -1,0 +1,234 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Incident-response readiness roles for every account in an AWS Organization. Deploy as a StackSet with
+  service-managed permissions, target the organization (current and future accounts), and choose ONE Region
+  (IAM is global). Creates an MFA-gated read-only investigator role, a reversible-only containment role, and a
+  ready-to-attach deny-all policy. Nothing is attached to any existing principal.
+
+Parameters:
+  NamePrefix:
+    Type: String
+    Default: IR
+    AllowedPattern: '[A-Za-z0-9+=,.@_-]{1,20}'
+  SecurityAccountId:
+    Type: String
+    Description: Account ID of the security/IR tooling account whose principals may assume these roles.
+    AllowedPattern: '\d{12}'
+  IRPrincipalName:
+    Type: String
+    Default: IncidentResponders
+    Description: Role name in the security account that responders sign in to (trusted with MFA).
+  EvidenceBucketArn:
+    Type: String
+    Default: ''
+    Description: Optional ARN of the central evidence bucket (arn:aws:s3:::name) the investigator may write to.
+
+Conditions:
+  HasEvidenceBucket: !Not [!Equals [!Ref EvidenceBucketArn, '']]
+
+Resources:
+  InvestigatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${NamePrefix}-Investigator'
+      Description: IR read-only investigation. MFA required.
+      MaxSessionDuration: 14400
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${SecurityAccountId}:role/${IRPrincipalName}'
+            Action: sts:AssumeRole
+            Condition:
+              Bool:
+                aws:MultiFactorAuthPresent: 'true'
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/SecurityAudit'
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/ReadOnlyAccess'
+      Policies:
+        - PolicyName: EvidenceSnapshots
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [ec2:CreateSnapshot, ec2:CreateTags, ec2:LockSnapshot]
+                Resource: '*'
+              - !If
+                - HasEvidenceBucket
+                - Effect: Allow
+                  Action: [s3:PutObject, s3:GetObject, s3:ListBucket]
+                  Resource: [!Ref EvidenceBucketArn, !Sub '${EvidenceBucketArn}/*']
+                - !Ref AWS::NoValue
+
+  ContainmentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${NamePrefix}-Containment'
+      Description: IR reversible containment only (deactivate, deny, isolate, block). MFA required.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub 'arn:${AWS::Partition}:iam::${SecurityAccountId}:role/${IRPrincipalName}'
+            Action: sts:AssumeRole
+            Condition:
+              Bool:
+                aws:MultiFactorAuthPresent: 'true'
+      # Reversible changes only. IAM writes are limited to attaching or detaching a deny-all policy, or setting one
+      # as a permissions boundary: no policy content, no trust policy changes, and the IR roles are protected.
+      # Attaching a deny-all policy also blocks sessions already issued. Treat this role as break-glass anyway.
+      Policies:
+        - PolicyName: ReversibleContainment
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: IdentityRead
+                Effect: Allow
+                Resource: '*'
+                Action: [iam:Get*, iam:List*]
+              - Sid: DeactivateAccessKeys
+                Effect: Allow
+                Resource: '*'
+                Action: iam:UpdateAccessKey
+              - Sid: AttachDenyAllOnly
+                Effect: Allow
+                Resource: '*'
+                Action:
+                  - iam:AttachUserPolicy
+                  - iam:DetachUserPolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:AttachGroupPolicy
+                  - iam:DetachGroupPolicy
+                Condition:
+                  ArnEquals:
+                    iam:PolicyARN:
+                      - !Ref DenyAllPolicy
+                      - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AWSDenyAll'
+              - Sid: DenyAllBoundaryOnly
+                Effect: Allow
+                Resource: '*'
+                Action:
+                  - iam:PutUserPermissionsBoundary
+                  - iam:PutRolePermissionsBoundary
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary:
+                      - !Ref DenyAllPolicy
+                      - !Sub 'arn:${AWS::Partition}:iam::aws:policy/AWSDenyAll'
+              - Sid: Compute
+                Effect: Allow
+                Resource: '*'
+                Action:
+                  - ec2:Describe*
+                  - ec2:CreateSecurityGroup
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:ModifyInstanceAttribute
+                  - ec2:ModifyNetworkInterfaceAttribute
+                  - ec2:ModifyInstanceMetadataOptions
+                  - ec2:DisassociateIamInstanceProfile
+                  - ec2:CreateNetworkAclEntry
+                  - ec2:ReplaceNetworkAclEntry
+                  - ec2:CreateSnapshot
+                  - ec2:LockSnapshot
+                  - ec2:CreateTags
+                  - autoscaling:Describe*
+                  - autoscaling:DetachInstances
+                  - autoscaling:EnterStandby
+                  - autoscaling:ExitStandby
+                  - autoscaling:SuspendProcesses
+                  - autoscaling:ResumeProcesses
+                  - autoscaling:UpdateAutoScalingGroup
+              - Sid: ApiGatewayRead
+                Effect: Allow
+                Action: apigateway:GET
+                Resource: !Sub 'arn:${AWS::Partition}:apigateway:*::/*'
+              - Sid: ApiGatewayThrottleAndDisableKeys
+                Effect: Allow
+                Action: apigateway:PATCH
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:apigateway:*::/restapis/*/stages/*'
+                  - !Sub 'arn:${AWS::Partition}:apigateway:*::/apikeys/*'
+              - Sid: AppUsers
+                Effect: Allow
+                Resource: '*'
+                Action:
+                  - cognito-idp:AdminGetUser
+                  - cognito-idp:AdminDisableUser
+                  - cognito-idp:AdminEnableUser
+                  - cognito-idp:AdminUserGlobalSignOut
+              - Sid: Data
+                Effect: Allow
+                Resource: '*'
+                Action:
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:GetBucketPolicy
+                  - s3:GetBucketPublicAccessBlock
+                  - kms:CancelKeyDeletion
+                  - kms:EnableKey
+                  - kms:DescribeKey
+              - Sid: Edge
+                Effect: Allow
+                Resource: '*'
+                Action: [wafv2:Get*, wafv2:List*, wafv2:UpdateWebACL, wafv2:UpdateIPSet, wafv2:CreateIPSet]
+              # Explicit denies win over any allow, including a broader policy attached to this role later.
+              - Sid: NeverDestroy
+                Effect: Deny
+                Resource: '*'
+                Action:
+                  - ec2:TerminateInstances
+                  - ec2:DeleteSnapshot
+                  - ec2:DeleteVolume
+                  - ec2:DeleteNetworkAclEntry
+                  - ec2:DeleteFlowLogs
+                  - iam:DeleteUser
+                  - iam:DeleteRole
+                  - iam:DeleteAccessKey
+                  - iam:DeleteLoginProfile
+                  - s3:DeleteBucket
+                  - s3:DeleteObject
+                  - s3:DeleteObjectVersion
+                  - kms:ScheduleKeyDeletion
+                  - kms:DisableKey
+                  - cloudtrail:StopLogging
+                  - cloudtrail:DeleteTrail
+                  - cloudtrail:UpdateTrail
+                  - cloudtrail:PutEventSelectors
+                  - guardduty:DeleteDetector
+                  - guardduty:UpdateDetector
+                  - securityhub:DisableSecurityHub
+                  - config:StopConfigurationRecorder
+                  - config:DeleteConfigurationRecorder
+                  - logs:DeleteLogGroup
+                  - backup:DeleteBackupVault
+                  - backup:DeleteRecoveryPoint
+              - Sid: ProtectIRRoles
+                Effect: Deny
+                Action: iam:*
+                Resource:
+                  - !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${NamePrefix}-*'
+                  - !Ref DenyAllPolicy
+
+  DenyAllPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub '${NamePrefix}-DenyAll'
+      Description: Attach to a compromised user or role to stop all its actions while keeping it for evidence.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Action: '*'
+            Resource: '*'
+
+Outputs:
+  InvestigatorRoleArn:
+    Value: !GetAtt InvestigatorRole.Arn
+  ContainmentRoleArn:
+    Value: !GetAtt ContainmentRole.Arn
+  DenyAllPolicyArn:
+    Value: !Ref DenyAllPolicy

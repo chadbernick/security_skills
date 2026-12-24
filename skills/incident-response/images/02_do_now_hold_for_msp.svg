@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 380" width="1200" height="380" role="img" aria-label="The incident lifecycle split in two: DO NOW steps your team can run before the MSP engages (declare, preserve, scope, contain), and HOLD FOR MSP steps after (eradicate, recover, notify, learn)">
+<title>The incident lifecycle split in two: DO NOW steps your team can run before the MSP engages (declare, preserve, scope, contain), and HOLD FOR MSP steps after (eradicate, recover, notify, learn)</title>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8f8f8a"/></marker><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d03b3b"/></marker><marker id="arG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0ca30c"/></marker><marker id="arB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3987e5"/></marker><marker id="arA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0a526"/></marker></defs>
+<rect width="1200" height="380" rx="16" fill="#0d0d0d"/>
+<text x="600" y="52" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="25" fill="#f2f2f0" font-weight="600" text-anchor="middle" letter-spacing="0">DO NOW before the MSP engages. HOLD FOR MSP after.</text>
+<rect x="42" y="92" width="518" height="200" rx="12" fill="#0f1a0f" stroke="#0ca30c" stroke-width="1.5"/>
+<text x="301.0" y="120" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#0ca30c" font-weight="700" text-anchor="middle" letter-spacing="1">DO NOW · your team</text>
+<rect x="56" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="112.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">DECLARE</text>
+<text x="112.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">IC, severity,</text>
+<text x="112.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">case file</text>
+<line x1="169" y1="205" x2="181" y2="205" stroke="#8f8f8a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="182" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="238.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">PRESERVE</text>
+<text x="238.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">snapshots, log</text>
+<text x="238.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">exports, hashes</text>
+<line x1="295" y1="205" x2="307" y2="205" stroke="#8f8f8a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="308" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="364.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">SCOPE</text>
+<text x="364.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">sweep the</text>
+<text x="364.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">exports</text>
+<line x1="421" y1="205" x2="433" y2="205" stroke="#8f8f8a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="434" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="490.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">CONTAIN</text>
+<text x="490.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">reversible:</text>
+<text x="490.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">disable, isolate</text>
+<line x1="600.0" y1="84" x2="600.0" y2="300" stroke="#e0a526" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="600.0" y="322" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#e0a526" font-weight="700" text-anchor="middle" letter-spacing="0">MSP engaged</text>
+<text x="600.0" y="342" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#8f8f8a" font-weight="400" text-anchor="middle" letter-spacing="0">(any-ir-firm done)</text>
+<line x1="564" y1="205" x2="636" y2="205" stroke="#e0a526" stroke-width="2" marker-end="url(#arA)"/>
+<rect x="640" y="92" width="518" height="200" rx="12" fill="#1d170a" stroke="#e0a526" stroke-width="1.5"/>
+<text x="899.0" y="120" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#e0a526" font-weight="700" text-anchor="middle" letter-spacing="1">HOLD FOR MSP · with the experts</text>
+<rect x="654" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="710.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">ERADICATE</text>
+<text x="710.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">delete, reset</text>
+<text x="710.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">krbtgt</text>
+<line x1="767" y1="205" x2="779" y2="205" stroke="#8f8f8a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="780" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="836.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">RECOVER</text>
+<text x="836.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">rebuild,</text>
+<text x="836.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">restore</text>
+<line x1="893" y1="205" x2="905" y2="205" stroke="#8f8f8a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="906" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="962.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">NOTIFY</text>
+<text x="962.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">counsel&#x27;s</text>
+<text x="962.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">call</text>
+<line x1="1019" y1="205" x2="1031" y2="205" stroke="#8f8f8a" stroke-width="2" marker-end="url(#ar)"/>
+<rect x="1032" y="140" width="112" height="130" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="1088.0" y="176" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="700" text-anchor="middle" letter-spacing="1">LEARN</text>
+<text x="1088.0" y="206" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">root cause,</text>
+<text x="1088.0" y="227" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle" letter-spacing="0">IaC fixes</text>
+<text x="600" y="370" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#8f8f8a" font-weight="400" text-anchor="middle" letter-spacing="0">Active damage (encryption, deletion, a wire going out) lets the IC override a hold, with a recorded reason.</text>
+</svg>
