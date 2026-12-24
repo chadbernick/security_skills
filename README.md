@@ -78,6 +78,7 @@ When cve-triage finds a malicious package or an actively exploited, internet-fac
 ```
 security_skills/
 ├── README.md                     # this page
+├── LICENSE                       # MIT
 ├── .gitignore                    # reports/, incidents/, local profiles and caches
 ├── .claude/skills/               # links to skills/ for Claude Code discovery
 └── skills/
@@ -97,3 +98,9 @@ python3 -m unittest discover -s skills/incident-response/tests   # 120 tests
 ## A note on test fixtures
 
 Incident-response tests need things that look like attacks: web-shell requests, ransomware commands, attacker infrastructure and leaked keys. To keep antivirus and DLP scanners from flagging the repo, the fixtures use placeholders (`WEBSHELL-FIXTURE`), build suspicious command strings at runtime, defang indicators (`example[.]com`, restored in memory on load), and split fake keys into string concatenations. None of the fixtures is functional.
+
+---
+
+## License
+
+MIT, see [`LICENSE`](LICENSE). `skills/cve-triage/scripts/cvss4.py` is a port of FIRST's CVSS 4.0 calculator under BSD-2-Clause; its notice is in the file.

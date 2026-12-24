@@ -288,4 +288,10 @@ Case folders under `incidents/` name real hosts, users, processes and paths. The
 
 ---
 
+## License
+
+MIT, see [`LICENSE`](../../LICENSE). Third-party sources and their licences are listed in [`SOURCES.md`](SOURCES.md).
+
+---
+
 Part of [security_skills](../../README.md). See also [cve-triage](../cve-triage/README.md).
