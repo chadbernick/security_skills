@@ -20,11 +20,3 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
----
-
-Third-party code
-
-skills/cve-triage/scripts/cvss4.py is a port of FIRST's CVSS v4.0 reference
-calculator (https://github.com/FIRSTdotorg/cvss-v4-calculator),
-Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors, used under the
-BSD-2-Clause license. Its notice is kept in that file's header.

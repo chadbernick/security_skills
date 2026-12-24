@@ -79,6 +79,7 @@ When cve-triage finds a malicious package or an actively exploited, internet-fac
 security_skills/
 ├── README.md                     # this page
 ├── LICENSE                       # MIT
+├── NOTICE                        # third-party code and its licence
 ├── .gitignore                    # reports/, incidents/, local profiles and caches
 ├── .claude/skills/               # links to skills/ for Claude Code discovery
 └── skills/
@@ -103,4 +104,4 @@ Incident-response tests need things that look like attacks: web-shell requests, 
 
 ## License
 
-MIT, see [`LICENSE`](LICENSE). `skills/cve-triage/scripts/cvss4.py` is a port of FIRST's CVSS 4.0 calculator under BSD-2-Clause; its notice is in the file.
+MIT, see [`LICENSE`](LICENSE). `skills/cve-triage/scripts/cvss4.py` is a port of FIRST's CVSS 4.0 calculator under BSD-2-Clause; its notice is in the file and in [`NOTICE`](NOTICE).
