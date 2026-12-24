@@ -390,7 +390,7 @@ def main(argv=None):
             w.writeheader()
             for i, r in enumerate(rows, 1):
                 # a repo name or rule id starting with = + - @ would run as a formula in a spreadsheet
-                w.writerow({k: (f"'{v}" if isinstance(v, str) and v[:1] in "=+-@\t\r" else v)
+                w.writerow({k: (f"'{v}" if isinstance(v, str) and v and v[0] in "=+-@\t\r" else v)
                             for k, v in {"rank": i, **r}.items()})
             text = buf.getvalue()
         if a.out:

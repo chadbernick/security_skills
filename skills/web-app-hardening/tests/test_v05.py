@@ -44,6 +44,8 @@ class FleetFormats(Tmp):
         rows = list(csv.DictReader(io.StringIO(out)))
         self.assertEqual(rows[0]["repo"], "api")
         self.assertEqual(rows[1]["repo"], "'=cmd")  # a spreadsheet won't run it as a formula
+        # empty cells stay empty: "" is in every string, so a plain v[:1] check quoted them as "'"
+        self.assertEqual(rows[1]["top"], "")
 
 
 class Tenant(Tmp):

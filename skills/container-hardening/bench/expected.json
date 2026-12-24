@@ -1,0 +1,91 @@
+{
+  "_about": "Answer key for scripts/bench.py. kubernetes-goat items follow the scenario list in its guide (madhuakula.com/kubernetes-goat) at the pinned commit; crAPI's challenges are API flaws, so its items are the container and manifest weaknesses visible in its deploy/ and services/ files at the pinned commit (a manifest review, not an upstream answer key). ShopStack is synthetic (bench/shopstack_fixture.py) and scored separately; each safe twin must produce no finding of the listed rules. 'agent' items need what a manifest doesn't show.",
+  "window": 2,
+  "apps": {
+    "kubernetes-goat": {
+      "repo": "https://github.com/madhuakula/kubernetes-goat",
+      "commit": "723a0db478f050d173d23b4ce5044b65bce0bdd0",
+      "items": [
+        {"id": "goat-dind-socket", "class": "DIND exploitation: container runtime socket mounted", "where": "scenarios/health-check/deployment.yaml:95", "detect": ["runtime-socket-mount", "checkov:CKV_K8S_27"]},
+        {"id": "goat-dind-privileged", "class": "DIND exploitation: privileged container", "where": "scenarios/health-check/deployment.yaml:64", "detect": ["privileged", "checkov:CKV_K8S_16"]},
+        {"id": "goat-escape-privileged", "class": "Container escape: privileged", "where": "scenarios/system-monitor/deployment.yaml:41", "detect": ["privileged", "checkov:CKV_K8S_16"]},
+        {"id": "goat-escape-hostpath", "class": "Container escape: host / mounted", "where": "scenarios/system-monitor/deployment.yaml:29", "detect": ["sensitive-host-mount"]},
+        {"id": "goat-escape-hostpid", "class": "Container escape: hostPID", "where": "scenarios/system-monitor/deployment.yaml:25", "detect": ["host-pid", "checkov:CKV_K8S_17"]},
+        {"id": "goat-escape-hostipc", "class": "Container escape: hostIPC", "where": "scenarios/system-monitor/deployment.yaml:26", "detect": ["host-ipc", "checkov:CKV_K8S_18"]},
+        {"id": "goat-escape-chain", "class": "Container escape: chain to the host", "where": "scenarios/system-monitor/deployment.yaml", "detect": ["surface:chain:Deployment/default/system-monitor-deployment=host"]},
+        {"id": "goat-env-secret", "class": "Gaining environment information: Secret committed in the manifest", "where": "scenarios/system-monitor/deployment.yaml:8", "detect": ["secret-manifest-committed"]},
+        {"id": "goat-nodeport", "class": "NodePort exposed services", "where": "scenarios/internal-proxy/deployment.yaml:60", "detect": ["nodeport-service"]},
+        {"id": "goat-ssrf-egress", "class": "SSRF in the Kubernetes world: open egress to metadata and internal services", "where": "scenarios/internal-proxy/deployment.yaml", "detect": ["surface:egress:Deployment/default/internal-proxy-deployment=none"]},
+        {"id": "goat-ns-bypass", "class": "Kubernetes namespaces bypass: no NetworkPolicy", "where": "scenarios/cache-store/deployment.yaml:19", "detect": ["networkpolicy-missing"]},
+        {"id": "goat-dos", "class": "DoS the memory/CPU resources: no limits", "where": "scenarios/hunger-check/deployment.yaml:71", "detect": ["resource-limits-missing", "checkov:CKV_K8S_13"]},
+        {"id": "goat-rbac-secrets", "class": "RBAC least privileges misconfiguration: Role reads every resource", "where": "scenarios/hunger-check/deployment.yaml:13", "detect": ["rbac-secrets-read", "rbac-wildcard"]},
+        {"id": "goat-rbac-radius", "class": "RBAC misconfiguration: mounted token reaches the namespace's Secrets", "where": "scenarios/hunger-check/deployment.yaml", "detect": ["surface:blast_radius:Deployment/big-monolith/hunger-check-deployment=namespace"]},
+        {"id": "goat-rbac-secret-objects", "class": "RBAC misconfiguration: the Secrets it reads are committed", "where": "scenarios/hunger-check/deployment.yaml:44", "detect": ["secret-manifest-committed"]},
+        {"id": "goat-cluster-admin", "class": "Insecure RBAC: cluster-admin bound to a service account", "where": "scenarios/insecure-rbac/setup.yaml:14", "detect": ["rbac-cluster-admin-binding"]},
+        {"id": "goat-tiller-role", "class": "Helm v2 tiller: wildcard ClusterRole in the pwnchart", "where": "infrastructure/helm-tiller/pwnchart/templates/clusterrole.yaml:6", "detect": ["rbac-wildcard"]},
+        {"id": "goat-hidden-layers", "class": "Hidden in layers: secret file added, then deleted", "where": "infrastructure/hidden-in-layers/Dockerfile:5", "detect": ["secret-file-in-image"]},
+        {"id": "goat-users-repo-key", "class": "Sensitive keys: API key in a Dockerfile ENV", "where": "infrastructure/users-repo/Dockerfile:4", "detect": ["secret-in-image", "checkov:CKV_SECRET"]},
+        {"id": "goat-build-code-git", "class": "Sensitive keys in codebases: .git shipped inside the image archive", "where": "infrastructure/build-code/Dockerfile", "detect": ["agent"]},
+        {"id": "goat-poor-registry", "class": "Attacking a private registry without authentication", "where": "scenarios/poor-registry/deployment.yaml", "detect": ["agent"]},
+        {"id": "goat-crypto-miner", "class": "Analysing a crypto miner hidden in an image", "where": "scenarios/batch-check/job.yaml", "detect": ["agent"]}
+      ]
+    },
+    "crAPI": {
+      "repo": "https://github.com/OWASP/crAPI",
+      "commit": "4f7d4cb8cb65c94a471f1c55af6a134a15e81564",
+      "items": [
+        {"id": "crapi-compose-db-password", "class": "Database password in Compose environment", "where": "deploy/docker/docker-compose.yml:26", "detect": ["secret-in-env"]},
+        {"id": "crapi-compose-jwt", "class": "JWT signing secret in Compose environment", "where": "deploy/docker/docker-compose.yml:31", "detect": ["secret-in-env"]},
+        {"id": "crapi-compose-root", "class": "mailhog runs as user: root", "where": "deploy/docker/docker-compose.yml:320", "detect": ["runs-as-root"]},
+        {"id": "crapi-k8s-jwt-configmap", "class": "JWT secret in a ConfigMap", "where": "deploy/k8s/base/identity/config.yaml:9", "detect": ["secret-in-configmap"]},
+        {"id": "crapi-k8s-pg-configmap", "class": "Postgres password in a ConfigMap", "where": "deploy/k8s/base/postgres/config.yaml:9", "detect": ["secret-in-configmap"]},
+        {"id": "crapi-k8s-mailhog-root", "class": "mailhog runAsUser: 0", "where": "deploy/k8s/base/mailhog/deployment.yaml:21", "detect": ["runs-as-root", "checkov:CKV_K8S_23"]},
+        {"id": "crapi-gateway-key", "class": "TLS private key copied into the gateway image", "where": "services/gateway-service/Dockerfile:29", "detect": ["secret-file-in-image"]},
+        {"id": "crapi-gateway-context", "class": "COPY . with no .dockerignore", "where": "services/gateway-service/Dockerfile:7", "detect": ["dockerignore-missing"]},
+        {"id": "crapi-workshop-context", "class": ".dockerignore misses .env and the server key", "where": "services/workshop/Dockerfile:35", "detect": ["dockerignore-incomplete"]},
+        {"id": "crapi-root-images", "class": "Service images run as root", "where": "services/identity/Dockerfile:27", "detect": ["runs-as-root", "hadolint:DL3002", "checkov:CKV_DOCKER_3"]},
+        {"id": "crapi-no-netpol", "class": "No NetworkPolicy for the crapi namespace", "where": "deploy/k8s/base/mailhog/deployment.yaml", "detect": ["networkpolicy-missing"]}
+      ]
+    },
+    "ShopStack": {
+      "synthetic": "shopstack_fixture",
+      "items": [
+        {"id": "ss-build-arg", "class": "NPM token as a build ARG used by RUN", "where": "services/api/Dockerfile:2", "detect": ["secret-build-arg"]},
+        {"id": "ss-root-final", "class": "Final stage runs as root", "where": "services/api/Dockerfile:9", "detect": ["runs-as-root"]},
+        {"id": "ss-pipe-after-comment", "class": "curl | bash after a comment inside RUN", "where": "services/api/Dockerfile:12", "detect": ["pipe-to-shell"]},
+        {"id": "ss-context", "class": "COPY . with .env in the context and no .dockerignore", "where": "services/api/Dockerfile:6", "detect": ["dockerignore-missing"]},
+        {"id": "ss-cap-prefix", "class": "cap_add: [CAP_SYS_ADMIN]", "where": "compose.yaml:14", "detect": ["dangerous-capability"]},
+        {"id": "ss-nnp-false", "class": "no-new-privileges:false", "where": "compose.yaml:15", "detect": ["no-new-privileges-missing"]},
+        {"id": "ss-seccomp", "class": "seccomp:unconfined", "where": "compose.yaml:15", "detect": ["security-profile-disabled"]},
+        {"id": "ss-user-root", "class": "Compose user: root", "where": "compose.yaml:13", "detect": ["runs-as-root"]},
+        {"id": "ss-url-creds", "class": "Password inside a DATABASE_URL", "where": "compose.yaml:17", "detect": ["secret-in-env"]},
+        {"id": "ss-containerd", "class": "containerd socket mounted (read-only)", "where": "compose.yaml:22", "detect": ["runtime-socket-mount"]},
+        {"id": "ss-host-root", "class": "Host / mounted read-only", "where": "compose.yaml:23", "detect": ["sensitive-host-mount"]},
+        {"id": "ss-image-latest", "class": "Compose image :latest", "where": "compose.yaml:20", "detect": ["image-unpinned"]},
+        {"id": "ss-redis-port", "class": "Redis published on every interface", "where": "compose.yaml:29", "detect": ["port-exposed-all-interfaces"]},
+        {"id": "ss-k8s-runtime-dir", "class": "hostPath /run/containerd", "where": "k8s/shop/api.yaml:24", "detect": ["runtime-socket-mount"]},
+        {"id": "ss-k8s-env-key", "class": "Stripe live key in env.value", "where": "k8s/shop/api.yaml:18", "detect": ["secret-in-env"]},
+        {"id": "ss-k8s-ape", "class": "allowPrivilegeEscalation defaults to true", "where": "k8s/shop/api.yaml:15", "detect": ["allow-privilege-escalation"]},
+        {"id": "ss-k8s-chain-host", "class": "LoadBalancer api reaches the host", "where": "k8s/shop/api.yaml", "detect": ["surface:chain:Deployment/shop/api=host"]},
+        {"id": "ss-k8s-exposed", "class": "api exposed by a LoadBalancer", "where": "k8s/shop/api.yaml", "detect": ["surface:exposure:Deployment/shop/api=internet_exposed"]},
+        {"id": "ss-rbac-secrets", "class": "ClusterRole reads Secrets cluster-wide", "where": "k8s/shop/worker.yaml:8", "detect": ["rbac-secrets-read"]},
+        {"id": "ss-cronjob-root", "class": "CronJob runAsUser: 0", "where": "k8s/shop/worker.yaml:39", "detect": ["runs-as-root"]},
+        {"id": "ss-cronjob-ptrace", "class": "CronJob adds CAP_SYS_PTRACE", "where": "k8s/shop/worker.yaml:41", "detect": ["dangerous-capability"]},
+        {"id": "ss-chain-cluster", "class": "Ingress-exposed worker: mounted token + cluster Secrets read", "where": "k8s/shop/worker.yaml", "detect": ["surface:chain:CronJob/shop/worker=cluster"]},
+        {"id": "ss-egress-imds", "class": "Egress 0.0.0.0/0 without the metadata except", "where": "k8s/shop/netpol.yaml:8", "detect": ["egress-allows-metadata"]},
+        {"id": "ss-secret-committed", "class": "Secret with a real password committed", "where": "k8s/shop/secret.yaml:3", "detect": ["secret-manifest-committed"]}
+      ],
+      "twins": [
+        {"file": "services/web/Dockerfile", "rules": ["runs-as-root", "image-unpinned", "secret-build-arg", "dockerignore", "pipe-to-shell"]},
+        {"file": "compose.yaml", "workload": "compose:web", "rules": ["no-new-privileges-missing", "cap-drop-missing", "writable-rootfs", "secret-in-env", "port-exposed", "resource-limits-missing"]},
+        {"file": "compose.yaml", "workload": "compose:db", "rules": ["port-exposed", "runs-as-root"]},
+        {"file": "k8s/web/web.yaml", "rules": ["allow-privilege-escalation", "run-as-non-root-missing", "runs-as-root", "writable-rootfs", "cap-drop-missing", "seccomp-missing", "sa-token-automount", "secret-in-env", "secret-manifest-committed", "secret-in-configmap", "image-unpinned", "resource-limits-missing", "networkpolicy-missing", "egress"]}
+      ]
+    }
+  },
+  "known_false_positives": [
+    {"app": "crAPI", "rule": "port-exposed-all-interfaces", "where": "deploy/docker/docker-compose.yml:229", "why": "${LISTEN_IP:-127.0.0.1} defaults to loopback"},
+    {"app": "kubernetes-goat", "rule": "secret-in-env", "where": "scenarios/system-monitor/deployment.yaml:48", "why": "valueFrom.secretKeyRef is the right pattern"},
+    {"app": "crAPI", "rule": "secret-in-env", "where": "deploy/docker/docker-compose.yml:75", "why": "LOG_LEVEL is not a secret"}
+  ]
+}

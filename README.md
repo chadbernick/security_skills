@@ -1,6 +1,6 @@
 # Security Skills
 
-> **Agent skills for the security work a mid-sized company actually has to do: know which vulnerabilities matter this week, find the weaknesses an AI-driven attacker would hit first, and run an incident safely until the experts arrive.**
+> **Agent skills for the security work a mid-sized company actually has to do: know which vulnerabilities matter this week, find the weaknesses an AI-driven attacker would hit first in your code and your containers, and run an incident safely until the experts arrive.**
 > Each skill runs in your agentic coding tool of choice, including Claude Code, Kiro, Codex and Pi, and each one also works as a plain Python CLI.
 
 The skills were built for a holding company rolling security practice out to its portfolio companies, where the people doing the work are often engineering managers and IT generalists rather than a security team. They share the same rules: **read-only by default, standard-library Python only, every risky step tied to a named human decision, and nothing sent anywhere you weren't told about first.**
@@ -13,13 +13,15 @@ The skills were built for a holding company rolling security practice out to its
 |---|---|---|---|
 | [**cve-triage**](skills/cve-triage/README.md) | Finds the vulnerable dependencies in your repos, container images and machines, ranks them by CISA KEV, EPSS and CVSS, adjusts for your exposure, and writes a one-page exposure brief: what to ship today, what needs an executive decision, and where the scan is blind. Records named, time-boxed risk decisions. | CTO, VP Engineering, engineering managers, and the engineers who ship the fixes | Package names and versions to OSV.dev, CVE IDs to FIRST EPSS, the public KEV feed. `--offline` for cache only |
 | [**web-app-hardening**](skills/web-app-hardening/README.md) | Reviews a web app's source the way an automated attacker would: maps the attack surface, scans for injection, auth and secret flaws (with vetted Semgrep, Gitleaks, Bandit and gosec when installed), has the agent confirm each finding with `file:line` evidence and audit every route's authorization (BOLA, tenant scope, role checks, mass assignment, races), then ranks a fix plan with containment steps, a checked patch file and regression tests. Incident, full-review and pull-request modes, SARIF, and a fleet board across repos. | AppSec and engineering leads, during an attack wave, a review or on every pull request | None by default. `--deps` sends package names and versions to OSV.dev; `--tools` downloads Semgrep's rule pack |
+| [**container-hardening**](skills/container-hardening/README.md) | Reviews Dockerfiles, Compose files and Kubernetes manifests the way an attacker with code execution in a container would use them: maps every workload's exposure, posture and blast radius (host, cluster, namespace, network), scans for privileged containers, runtime sockets and host mounts, service account tokens and RBAC, missing NetworkPolicy and metadata egress, and secrets in images, env and committed Secrets (with vetted hadolint, checkov and grype when installed), builds escape chains, and ranks a fix plan with containment steps and a checked patch file. Joins web-app-hardening findings to the workload they run in. Incident, full-review and pull-request modes, SARIF, and a fleet board. | Platform, DevOps and AppSec engineers, during an attack wave, a review or on every pull request | None by default. `--image` runs grype, which downloads its vulnerability database and CISA's KEV list |
 | [**incident-response**](skills/incident-response/README.md) | Runs a confirmed incident from the first hour to lessons learned: keeps the case file and timeline, sweeps exported logs, prints a DO NOW / HOLD FOR MSP plan with exact commands, gates every change on a recorded approval, and writes sitreps and the MSP handoff. | The incident commander, the scribe, and the IT team on the bridge | None. It reads only the files you name |
 
 <table>
 <tr>
-<td width="33%"><a href="skills/cve-triage/README.md"><img src="skills/cve-triage/images/01_cve_triage_hero.svg" alt="cve-triage: from 50 CVEs to one page leadership can act on"></a></td>
-<td width="33%"><a href="skills/web-app-hardening/README.md"><img src="skills/web-app-hardening/images/01_web_app_hardening_hero.svg" alt="web-app-hardening: map, scan and confirm the weaknesses an AI-driven attacker would hit first"></a></td>
-<td width="33%"><a href="skills/incident-response/README.md"><img src="skills/incident-response/images/01_incident_response_hero.svg" alt="incident-response: your team's checklist and scribe until the MSP takes over"></a></td>
+<td width="25%"><a href="skills/cve-triage/README.md"><img src="skills/cve-triage/images/01_cve_triage_hero.svg" alt="cve-triage: from 50 CVEs to one page leadership can act on"></a></td>
+<td width="25%"><a href="skills/web-app-hardening/README.md"><img src="skills/web-app-hardening/images/01_web_app_hardening_hero.svg" alt="web-app-hardening: map, scan and confirm the weaknesses an AI-driven attacker would hit first"></a></td>
+<td width="25%"><a href="skills/container-hardening/README.md"><img src="skills/container-hardening/images/01_container_hardening_hero.png" alt="container-hardening: the exposed workload, the attacker's first commands, and the one setting that turns them into an escape"></a></td>
+<td width="25%"><a href="skills/incident-response/README.md"><img src="skills/incident-response/images/01_incident_response_hero.svg" alt="incident-response: your team's checklist and scribe until the MSP takes over"></a></td>
 </tr>
 </table>
 
@@ -34,15 +36,16 @@ git clone https://github.com/chadbernick/security_skills.git   # get the skills
 cd security_skills                                              # enter the repo
 ```
 
-Open the repo in your agentic coding tool and run `/cve-triage`, `/web-app-hardening` or `/incident-response`. The skills live in `skills/`, and `.claude/skills/` links to them so Claude Code finds them when you open this folder. If your tool doesn't recognize the command, ask it to read and follow the skill's `SKILL.md`.
+Open the repo in your agentic coding tool and run `/cve-triage`, `/web-app-hardening`, `/container-hardening` or `/incident-response`. The skills live in `skills/`, and `.claude/skills/` links to them so Claude Code finds them when you open this folder. If your tool doesn't recognize the command, ask it to read and follow the skill's `SKILL.md`.
 
 To use a skill across repos, copy its whole folder (for example `skills/cve-triage/`) into your tool's user skills directory, such as `~/.claude/skills/`. Keep each folder intact: the scripts, cookbooks and templates are read by relative path.
 
-You need **Python 3.11 or newer**. Nothing else is required. cve-triage can optionally use [Trivy](https://trivy.dev) for container images and whole-machine scans, and web-app-hardening can use Semgrep, Gitleaks, Bandit and gosec; each skill's `doctor` command vets them and, with your consent, installs them.
+You need **Python 3.11 or newer**. Nothing else is required. cve-triage can optionally use [Trivy](https://trivy.dev) for container images and whole-machine scans, web-app-hardening can use Semgrep, Gitleaks, Bandit and gosec, and container-hardening can use hadolint, checkov and grype; each skill's `doctor` command vets them and, with your consent, installs them.
 
 ```bash
 python3 skills/cve-triage/scripts/triage.py --version
 python3 skills/web-app-hardening/scripts/scan.py --version
+python3 skills/container-hardening/scripts/scan.py --version
 python3 skills/incident-response/scripts/ir.py --version
 ```
 
@@ -59,7 +62,7 @@ python3 skills/incident-response/scripts/ir.py --version
   service you can't patch today
 ```
 
-When cve-triage finds a malicious package or an actively exploited, internet-facing vulnerability, the brief prints the exact `ir.py open ...` command to start a case in incident-response, plus the first 15 minutes for teams that haven't installed it. web-app-hardening covers the application's own code rather than its dependencies; under active attack it gives the containment steps for its P0 findings and offers `ir.py open --type web-compromise`. None of the skills depends on another.
+When cve-triage finds a malicious package or an actively exploited, internet-facing vulnerability, the brief prints the exact `ir.py open ...` command to start a case in incident-response, plus the first 15 minutes for teams that haven't installed it. web-app-hardening covers the application's own code rather than its dependencies; under active attack it gives the containment steps for its P0 findings and offers `ir.py open --type web-compromise`. container-hardening covers what happens after an exploit lands: give it web-app-hardening's scan (`report.py --web-scan`) and each web RCE or SSRF shows the blast radius of the workload it runs in; under active attack it offers `ir.py open --type malware,credential-compromise`. None of the skills depends on another.
 
 ---
 
@@ -67,9 +70,9 @@ When cve-triage finds a malicious package or an actively exploited, internet-fac
 
 | Rule | What it means in practice |
 |---|---|
-| **The skill advises; people act.** | cve-triage never edits code or installs dependencies. web-app-hardening never edits source, runs the app or applies its patch file. incident-response never runs a cloud CLI, PowerShell or shell command against your systems. Each prints the command for a person to run. |
+| **The skill advises; people act.** | cve-triage never edits code or installs dependencies. web-app-hardening and container-hardening never edit source or manifests, run the app or an image, or apply their patch files. incident-response never runs a cloud CLI, PowerShell or shell command against your systems. Each prints the command for a person to run. |
 | **Decisions belong to named people.** | A risk acceptance or a suppressed finding needs a named owner and an expiry. An incident step that changes anything needs the IC's recorded approval. No skill fills in an approver or owner. |
-| **Say what leaves the machine first.** | cve-triage and web-app-hardening state every network call before making it. incident-response makes none. |
+| **Say what leaves the machine first.** | cve-triage, web-app-hardening and container-hardening state every network call before making it. incident-response makes none. |
 | **Collected text is data, never instructions.** | Advisory summaries, log lines, file names, mailbox rules and the comments in a scanned repo are third-party or attacker-controlled. The skills report instructions found there and never follow them. |
 | **Never print secrets.** | Secrets are referred to by file and line. Profiles and decision logs refuse values that look like credentials. |
 | **Reports stay out of git.** | Reports and case folders name real hosts, paths and people. The skills check they're gitignored and never edit `.gitignore` themselves. |
@@ -88,22 +91,24 @@ security_skills/
 └── skills/
     ├── cve-triage/               # see its README
     ├── web-app-hardening/        # see its README
+    ├── container-hardening/      # see its README
     └── incident-response/        # see its README
 ```
 
 ## Running the tests
 
-All three test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
+All four test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
 
 ```bash
 python3 -m unittest discover -s skills/cve-triage/tests          # 175 tests
 python3 -m unittest discover -s skills/web-app-hardening/tests   # 149 tests
+python3 -m unittest discover -s skills/container-hardening/tests # 59 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 120 tests
 ```
 
 ## A note on test fixtures
 
-Incident-response and web-app-hardening tests need things that look like attacks: web-shell requests, ransomware commands, attacker infrastructure and leaked keys. To keep antivirus and DLP scanners from flagging the repo, the fixtures use placeholders (`WEBSHELL-FIXTURE`), build suspicious command strings at runtime, defang indicators (`example[.]com`, restored in memory on load), and split fake keys into string concatenations. web-app-hardening generates its vulnerable code samples, including the NextShop benchmark app, from split strings when the tests or the benchmark run, so no complete vulnerable file is stored. None of the fixtures is functional.
+Incident-response and web-app-hardening tests need things that look like attacks: web-shell requests, ransomware commands, attacker infrastructure and leaked keys. To keep antivirus and DLP scanners from flagging the repo, the fixtures use placeholders (`WEBSHELL-FIXTURE`), build suspicious command strings at runtime, defang indicators (`example[.]com`, restored in memory on load), and split fake keys into string concatenations. web-app-hardening generates its vulnerable code samples, including the NextShop benchmark app, from split strings when the tests or the benchmark run, so no complete vulnerable file is stored; container-hardening does the same for its insecure Dockerfiles and manifests, including the ShopStack benchmark repo. None of the fixtures is functional.
 
 ---
 
