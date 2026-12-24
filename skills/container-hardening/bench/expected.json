@@ -73,6 +73,8 @@
         {"id": "ss-cronjob-ptrace", "class": "CronJob adds CAP_SYS_PTRACE", "where": "k8s/shop/worker.yaml:41", "detect": ["dangerous-capability"]},
         {"id": "ss-chain-cluster", "class": "Ingress-exposed worker: mounted token + cluster Secrets read", "where": "k8s/shop/worker.yaml", "detect": ["surface:chain:CronJob/shop/worker=cluster"]},
         {"id": "ss-egress-imds", "class": "Egress 0.0.0.0/0 without the metadata except", "where": "k8s/shop/netpol.yaml:8", "detect": ["egress-allows-metadata"]},
+        {"id": "ss-cloud-admin", "class": "Hardened pod whose ServiceAccount is bound to an AdministratorAccess IAM role (eksctl IRSA)", "where": "k8s/shop/exporter.yaml:20", "detect": ["cloud-identity"]},
+        {"id": "ss-cloud-chain", "class": "LoadBalancer exporter pivots to the cloud account", "where": "k8s/shop/exporter.yaml", "detect": ["surface:chain:Deployment/shop/exporter=cloud"]},
         {"id": "ss-secret-committed", "class": "Secret with a real password committed", "where": "k8s/shop/secret.yaml:3", "detect": ["secret-manifest-committed"]}
       ],
       "twins": [

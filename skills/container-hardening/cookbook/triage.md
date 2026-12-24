@@ -33,7 +33,7 @@ Rules while triaging:
 - Secrets: `false_positive` only when the value is demonstrably not a credential (a public test key, a documented sample). A value that was ever real stays confirmed until it's rotated, even after it's removed.
 
 ## 2. Audit escape and pivot chains
-SURFACE writes `chains`: each workload whose blast radius is the host (privileged, runtime socket, sensitive host mount, escape capabilities, unmasked /proc) or the cluster (a mounted token whose account holds cluster-admin, wildcards, Secrets read or escalation verbs), with every step as a finding. REPORT ranks each chain as critical at the workload's exposure. A chain breaks only when every step is closed with evidence.
+SURFACE writes `chains`: each workload whose blast radius is the host (privileged, runtime socket, sensitive host mount, escape capabilities, unmasked /proc) the cluster (a mounted token whose account holds cluster-admin, wildcards, Secrets read or escalation verbs), or the cloud account (the pod runs as a cloud IAM role: cookbook/cloud-identity.md), with every step as a finding. REPORT ranks each chain at the workload's exposure: host and cluster chains are critical, cloud chains high (critical with an admin-level policy in the repo). A chain breaks only when every step is closed with evidence.
 
 Look for chains SURFACE can't build, and record them:
 ```json

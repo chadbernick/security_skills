@@ -67,6 +67,8 @@ CONTROL = {  # one containment line per cookbook for P0/P1 rows (cookbook/under-
     "network-exposure": "bind the port to 127.0.0.1 or close it in the security group now",
     "image-pinning": "pin the image digest in the running deployment",
     "supply-chain": "rebuild from a verified installer; compare the running image digest with a clean build",
+    "cloud-identity": "detach or narrow the role's policy, or break the trust (remove the ServiceAccount "
+                      "annotation or pod identity association); check CloudTrail / Cloud Audit Logs for the role",
     "under-attack": "contain the chain's first step (cookbook/under-attack.md); then fix every step",
     "filesystem": "readOnlyRootFilesystem / read_only on the running workload",
     "resources": "set memory and PID limits on the running workload",
@@ -167,9 +169,10 @@ def chain_items(surface: dict | None, findings: list[dict], records: list[dict],
             broken.append({**c, "closed": done, "closed_rules": rules})
             continue
         exposure = c["exposure"] if c["exposure"] in EXPOSURES else "internet_exposed"
-        items.append({"rule": CHAIN_RULE["id"], "severity": "critical", "workload": c["workload"],
+        sev = c.get("severity") or "critical"
+        items.append({"rule": CHAIN_RULE["id"], "severity": sev, "workload": c["workload"],
                       "exposure": exposure, "entry": c["entry"], "radius": c["blast_radius"], "steps": c["steps"],
-                      "where": c["where"], "priority": PRIORITY["critical"][EXPOSURES.index(exposure)],
+                      "where": c["where"], "priority": PRIORITY[sev][EXPOSURES.index(exposure)],
                       "cookbook": "under-attack", "source": "surface"})
     for t in records:
         if t.get("kind") != "chain":
@@ -212,6 +215,7 @@ def web_links(surface: dict | None, web: list[dict]) -> list[dict]:
                 out.append({"web_rule": w["rule"], "web_where": f"{f}:{w.get('line')}", "web_severity": w["severity"],
                             "workload": r["workload"], "radius": r["blast_radius"], "exposure": r["exposure"],
                             "posture": {k: r.get(k) for k in ("non_root", "read_only", "sa_token_mounted", "rbac",
+                                                              "cloud_identity", "cloud_admin",
                                                               "egress", "privileged", "host_mounts")},
                             "linked_by": r.get("context_linked_by") or "build context"})
     return out
@@ -282,28 +286,29 @@ def build(findings, rejected, surface, chains, broken, injections, links, note=N
     if links:
         L += [f"## Web findings and what they reach ({len(links)})", "",
               "web-app-hardening findings that run inside a workload, with that workload's posture. A web RCE or SSRF "
-              "in a workload with a host or cluster blast radius is one chain: fix or contain both.", "",
-              "| Web finding | Workload | Blast radius | Non-root | RO rootfs | SA token | RBAC | Egress | Linked by |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "in a workload with a host, cluster or cloud blast radius is one chain: fix or contain both.", "",
+              "| Web finding | Workload | Blast radius | Non-root | RO rootfs | SA token | RBAC | Cloud identity | "
+              "Egress | Linked by |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         for k in links:
             p = k["posture"]
             L.append(f"| {k['web_rule']} ({k['web_severity']}) `{k['web_where']}` | {k['workload']} | "
                      f"**{k['radius']}** | {p['non_root']} | {'yes' if p['read_only'] else 'no'} | "
-                     f"{p['sa_token_mounted']} | {_cell(p['rbac']) or '—'} | {p['egress']} | {k['linked_by']} |")
+                     f"{p['sa_token_mounted']} | {_cell(p['rbac']) or '—'} | {_cell(p.get('cloud_identity')) or '—'} | "
+                     f"{p['egress']} | {k['linked_by']} |")
         L.append("")
     if surface and surface.get("workloads"):
         import surface as SF
         ws = sorted(surface["workloads"], key=lambda r: (-SF.RADIUS_ORDER.index(r["blast_radius"]),
                                                          -SF.EXPOSURE_ORDER.index(r["exposure"]), r["workload"]))
         L += ["## Blast radius by workload", "", "What an attacker with code execution in each workload gets next.", "",
-              "| Workload | Exposure | Blast radius | Non-root | RO rootfs | SA token | RBAC | Egress |",
-              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+              "| Workload | Exposure | Blast radius | Non-root | RO rootfs | SA token | RBAC | Cloud identity | Egress |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
         for r in ws[:40]:
             L.append(f"| {r['workload']} | {r['exposure']} | **{r['blast_radius']}** | {r['non_root']} | "
                      f"{'yes' if r['read_only'] else 'no'} | {r['sa_token_mounted']} | {_cell(r.get('rbac')) or '—'} | "
-                     f"{r['egress']} |")
+                     f"{_cell(r.get('cloud_identity')) or '—'} | {r['egress']} |")
         if len(ws) > 40:
-            L.append(f"| … {len(ws) - 40} more in the surface file | | | | | | | |")
+            L.append(f"| … {len(ws) - 40} more in the surface file | | | | | | | | |")
         L.append("")
     groups = root_causes(open_)
     if groups:
@@ -381,6 +386,7 @@ def fleet(d: Path) -> tuple[str, list[dict]]:
                      "chains": len(chains),
                      "host_escape": sum(1 for w in ws if w["blast_radius"] == "host"),
                      "cluster_takeover": sum(1 for w in ws if w["blast_radius"] == "cluster"),
+                     "cloud_pivot": sum(1 for w in ws if w.get("cloud_identity")),
                      "internet_exposed": sum(1 for w in ws if w["exposure"] == "internet_exposed"),
                      "image_kev": sum(1 for f in fs if f.get("kev")),
                      "secrets": sum(1 for f in fs if (f["rule"].startswith("secret") or f["rule"] == "env-file-committed")
@@ -390,19 +396,22 @@ def fleet(d: Path) -> tuple[str, list[dict]]:
                      "surface": surf is not None})
     order = {"RED": 0, "AMBER": 1, "GREEN": 2}
     rows.sort(key=lambda r: (order[r["status"]], -r["chains"], -r["image_kev"], -r["P0"], -r["host_escape"],
-                             -r["cluster_takeover"], -r["P1"], r["repo"]))
+                             -r["cluster_takeover"], -r["cloud_pivot"], -r["P1"], r["repo"]))
     L = ["# Container fleet board", "", f"{len(rows)} repos from `{d}`. Sorted by status, then escape chains, "
-         "images with CVEs on CISA's KEV list, P0 count, workloads that reach the host or the cluster, and P1 count. "
+         "images with CVEs on CISA's KEV list, P0 count, workloads that reach the host or the cluster, workloads with a "
+         "cloud identity, and P1 count. "
          "Untriaged findings rank as if internet-exposed: start at the top.", "",
          f"**{sum(r['status'] == 'RED' for r in rows)} RED, {sum(r['status'] == 'AMBER' for r in rows)} AMBER, "
          f"{sum(r['status'] == 'GREEN' for r in rows)} GREEN.**", "",
-         "| # | Repo | Status | P0 | P1 | Chains | Host escape | Cluster takeover | Internet-exposed | KEV images | "
-         "Secrets | Triaged | Top P0 |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+         "| # | Repo | Status | P0 | P1 | Chains | Host escape | Cluster takeover | Cloud identity | Internet-exposed | "
+         "KEV images | Secrets | Triaged | Top P0 |",
+         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     mark = {"RED": "🔴 RED", "AMBER": "🟠 AMBER", "GREEN": "🟢 GREEN"}
     for i, r in enumerate(rows, 1):
         s = r["surface"]
         L.append(f"| {i} | {r['repo']} | {mark[r['status']]} | {r['P0']} | {r['P1']} | {r['chains']} | "
                  f"{r['host_escape'] if s else 'no surface file'} | {r['cluster_takeover'] if s else ''} | "
+                 f"{r['cloud_pivot'] if s else ''} | "
                  f"{r['internet_exposed'] if s else ''} | {r['image_kev']} | {r['secrets']} | "
                  f"{r['triaged']}/{r['findings']} | {r['top']} |")
     return "\n".join(L) + "\n", rows
@@ -412,7 +421,7 @@ def fleet_csv(rows) -> str:
     import csv
     import io
     buf = io.StringIO()
-    cols = ["rank", "repo", "status", "P0", "P1", "P2", "P3", "chains", "host_escape", "cluster_takeover",
+    cols = ["rank", "repo", "status", "P0", "P1", "P2", "P3", "chains", "host_escape", "cluster_takeover", "cloud_pivot",
             "internet_exposed", "image_kev", "secrets", "triaged", "findings", "top", "surface"]
     w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore", lineterminator="\n")
     w.writeheader()
@@ -468,13 +477,14 @@ def main(argv=None):
     rejected += irej + crej
     links = web_links(surface, ch_ci.load_jsonl(a.web_scan) if a.web_scan else [])
     for k in links:
-        if k["radius"] in ("host", "cluster"):
+        if k["radius"] in ("host", "cluster", "cloud"):
             exposure = k["exposure"] if k["exposure"] in EXPOSURES else "internet_exposed"
-            chains.append({"rule": WEB_RULE["id"], "severity": "critical", "workload": k["workload"],
+            sev = "high" if k["radius"] == "cloud" and not k["posture"].get("cloud_admin") else "critical"
+            chains.append({"rule": WEB_RULE["id"], "severity": sev, "workload": k["workload"],
                            "exposure": exposure, "entry": f"web {k['web_rule']} at {k['web_where']}",
                            "radius": k["radius"], "steps": [{"what": f"{k['web_rule']} (web-app-hardening)",
                                                              "where": k["web_where"]}],
-                           "where": k["web_where"], "priority": PRIORITY["critical"][EXPOSURES.index(exposure)],
+                           "where": k["web_where"], "priority": PRIORITY[sev][EXPOSURES.index(exposure)],
                            "cookbook": "under-attack", "source": "web-app-hardening"})
     _emit(build(findings, rejected, surface, chains, broken, injections, links, a.note), a.out)
     if a.sarif:
@@ -490,7 +500,7 @@ def main(argv=None):
         meta = S.all_rule_meta() + [INJECTION_RULE, CHAIN_RULE, WEB_RULE]
         for x in chains:
             fl, ln = (x["where"].rsplit(":", 1) + ["1"])[:2]
-            keep.append({"rule": x["rule"], "severity": "critical", "file": fl, "line": int(ln) if ln.isdigit() else 1,
+            keep.append({"rule": x["rule"], "severity": x.get("severity") or "critical", "file": fl, "line": int(ln) if ln.isdigit() else 1,
                          "tag": "[agent]" if x.get("source") == "agent" else "[surface]",
                          "message": f"{x['workload']} ({x['exposure']}) reaches the {x['radius']}: " +
                                     " → ".join(s["what"] for s in x["steps"]),

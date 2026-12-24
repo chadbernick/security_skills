@@ -146,6 +146,9 @@ RULES = {
     "resource-limits-missing": _r("low", "CWE-770", "resources", "no memory or PID limit; one compromised or "
                                   "runaway container can exhaust the host", ["5.10", "5.28"], [], NSA_RES),
     # identity and RBAC
+    "cloud-identity": _r("low", "CWE-250", "cloud-identity", "the pod runs as a cloud IAM identity (IRSA, EKS Pod "
+                         "Identity, GKE or Azure Workload Identity, kube2iam); an RCE in it gets that role's cloud "
+                         "credentials, whatever its Kubernetes RBAC", [], [], NSA_SA),
     "sa-token-automount": _r("medium", "CWE-522", "kubernetes", "the service account token is mounted into the "
                              "pod; any RCE reads it and calls the Kubernetes API as that account", [],
                              ["5.1.5", "5.1.6"], NSA_SA),
@@ -1172,8 +1175,9 @@ def _l(m, k, default):
     return getattr(m, "lc", {}).get(k, default) if isinstance(m, dict) else default
 
 
-def check_k8s_workload(o: K8sObj, sa_automount: dict | None = None) -> list[Finding]:
-    """Pod-spec checks for one workload. sa_automount maps (ns, serviceaccount) to its automount setting."""
+def check_k8s_workload(o: K8sObj, sa_automount: dict | None = None, cloud: dict | None = None) -> list[Finding]:
+    """Pod-spec checks for one workload. sa_automount maps (ns, serviceaccount) to its automount setting; cloud
+    maps (ns, serviceaccount) to the cloud identities bound to it (cloud_identities())."""
     spec = pod_spec(o)
     if not isinstance(spec, dict):
         return []
@@ -1229,6 +1233,14 @@ def check_k8s_workload(o: K8sObj, sa_automount: dict | None = None) -> list[Find
           "server as that account. Set automountServiceAccountToken: false unless the app calls the API",
           "automount", serviceaccount=sa, span=pspan)
     ann = pod_annotations(o)
+    for ci in pod_cloud_identities(o, sa, cloud or {}):
+        F("cloud-identity", _l(spec, "serviceAccountName", sline), f"{o.ident}:{ci['identity']}",
+          f"{o.ident} runs as {ci['provider']} identity {ci['identity']} ({ci['via']}, {ci['where']}). The "
+          "credentials are injected whether or not the Kubernetes token is automounted, so an RCE here acts in "
+          "the cloud account as that role" + (f"; it holds {ci['admin']}" if ci.get("admin") else
+                                              "; check what the role can do (its policy isn't in this repo)"),
+          f"cloud|{ci['provider']}|{ci['identity']}", severity="high" if ci.get("admin") else None,
+          cloud=ci, span=pspan)
     seccomp_pod = _get(psc, "seccompProfile", "type") or ann.get("seccomp.security.alpha.kubernetes.io/pod")
     for ckey, c in containers(spec):
         cname = str(c.get("name") or "?")
@@ -1574,6 +1586,84 @@ def check_network_policies(objs: list[K8sObj]) -> list[Finding]:
                                "credentials). Add except: [169.254.169.254/32] (and fd00:ec2::254/128)", kind="k8s",
                                workload=p.ident, key=f"{p.ident}|meta", span=(p.line, p.end),
                                hint=path_hint(p.file)))
+    return out
+
+
+# ------------------------------------------------------------ cloud workload identity
+
+CLOUD_SA_ANNOTATIONS = {
+    "eks.amazonaws.com/role-arn": ("aws", "IRSA (ServiceAccount annotation)"),
+    "iam.gke.io/gcp-service-account": ("gcp", "GKE Workload Identity (ServiceAccount annotation)"),
+    "azure.workload.identity/client-id": ("azure", "Azure Workload Identity (ServiceAccount annotation)"),
+}
+KUBE2IAM = ("iam.amazonaws.com/role", "kube2iam/kiam (pod annotation)")
+# managed policies and roles that make the identity an administrator of the account or project
+ADMIN_POLICY = re.compile(r"(?i)(AdministratorAccess|PowerUserAccess|IAMFullAccess|SecretsManagerReadWrite|"
+                          r"AmazonS3FullAccess|roles/(owner|editor)|roles/iam\.|/Owner$|/Contributor$|"
+                          r"User Access Administrator)")
+
+
+def cloud_identities(objs: list[K8sObj]) -> dict:
+    """(namespace, serviceaccount) -> [{provider, identity, via, where, admin}], from ServiceAccount annotations,
+    ACK PodIdentityAssociation objects and eksctl ClusterConfig (iam.serviceAccounts, podIdentityAssociations).
+    The cloud side (the role's trust policy and permissions) usually lives elsewhere; when an eksctl config in
+    the repo attaches an admin-level managed policy, 'admin' names it."""
+    out: dict = {}
+
+    def add(ns, sa, **ci):
+        if sa:
+            out.setdefault((ns or "default", str(sa)), []).append(ci)
+
+    for o in objs:
+        if o.kind == "ServiceAccount":
+            ann = _get(o.doc, "metadata", "annotations") or {}
+            for k, (prov, via) in CLOUD_SA_ANNOTATIONS.items():
+                if ann.get(k):
+                    add(o.ns, o.name, provider=prov, identity=str(ann[k]), via=via,
+                        where=f"{o.file}:{_l(_get(o.doc, 'metadata', 'annotations'), k, o.line)}", admin=None,
+                        needs_pod_label=prov == "azure")
+        elif o.kind == "PodIdentityAssociation":
+            spec = o.doc.get("spec") if isinstance(o.doc.get("spec"), dict) else {}
+            add(spec.get("namespace") or o.ns, spec.get("serviceAccount"), provider="aws",
+                identity=str(spec.get("roleARN") or spec.get("roleArn") or "?"), via="EKS Pod Identity (ACK)",
+                where=f"{o.file}:{o.line}", admin=None)
+        elif o.kind == "ClusterConfig" and str(o.doc.get("apiVersion", "")).startswith("eksctl.io"):
+            iam = o.doc.get("iam") if isinstance(o.doc.get("iam"), dict) else {}
+            for i, sa in enumerate(_as_list(iam.get("serviceAccounts"))):
+                if not isinstance(sa, dict):
+                    continue
+                md = sa.get("metadata") if isinstance(sa.get("metadata"), dict) else {}
+                pols = [str(x) for x in _as_list(sa.get("attachPolicyARNs"))] + \
+                    [str(x) for x in _as_list(sa.get("attachRoleARN"))]
+                admin = next((x for x in pols if ADMIN_POLICY.search(x)), None)
+                add(md.get("namespace"), md.get("name"), provider="aws",
+                    identity=str(sa.get("roleName") or sa.get("attachRoleARN") or f"eksctl role for {md.get('name')}"),
+                    via="IRSA (eksctl iam.serviceAccounts)", where=f"{o.file}:{getattr(sa, 'line', o.line)}",
+                    admin=admin)
+            for pa in _as_list(iam.get("podIdentityAssociations")):
+                if not isinstance(pa, dict):
+                    continue
+                pols = [str(x) for x in _as_list(pa.get("permissionPolicyARNs"))]
+                admin = next((x for x in pols if ADMIN_POLICY.search(x)), None)
+                add(pa.get("namespace"), pa.get("serviceAccountName"), provider="aws",
+                    identity=str(pa.get("roleARN") or pa.get("roleName") or f"eksctl role for {pa.get('serviceAccountName')}"),
+                    via="EKS Pod Identity (eksctl)", where=f"{o.file}:{getattr(pa, 'line', o.line)}", admin=admin)
+    return out
+
+
+def pod_cloud_identities(o: K8sObj, sa: str, cloud: dict) -> list[dict]:
+    """The cloud identities a workload's pods get: its ServiceAccount's, plus a kube2iam/kiam role annotation on
+    the pod. Azure Workload Identity injects credentials only into pods labeled azure.workload.identity/use."""
+    labels = pod_labels(o)
+    out = []
+    for ci in cloud.get((o.ns, sa), []):
+        if ci.get("needs_pod_label") and str(labels.get("azure.workload.identity/use")).lower() != "true":
+            continue
+        out.append({k: v for k, v in ci.items() if k != "needs_pod_label"})
+    role = pod_annotations(o).get(KUBE2IAM[0])
+    if role:
+        out.append({"provider": "aws", "identity": str(role), "via": KUBE2IAM[1], "where": f"{o.file}:{o.line}",
+                    "admin": None})
     return out
 
 

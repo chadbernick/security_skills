@@ -262,7 +262,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
 .pulse-dot.warn{fill:var(--serious)}.pulse-dot.crit{fill:var(--crit)}
 .card code{white-space:normal;word-break:break-word}
 .card .cmdline{display:block;font:600 calc(var(--fs) * 0.7059)/1.45 var(--mono);color:var(--ink);background:var(--plane);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:10px 0 4px;overflow-wrap:anywhere}
-.track.r5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.track.r5{grid-template-columns:repeat(6,minmax(0,1fr))}
 .track.r5 div{font-size:calc(var(--fs) * 0.6863);padding:14px 2px 12px}
 .verdict-line{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
 .steps{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
@@ -339,7 +339,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">Container hardening skill · v0.5.1</p>
+    <p class="kicker">Container hardening skill · v0.6.0</p>
     <h1 id="hero-title" data-text="A shell in one container is a playbook, not a finish line. Read its answers first.">A shell in one container is a playbook, not a finish line. Read its answers first.</h1>
     <p class="lead one">An automated attacker that lands code execution in a container runs the same steps every time, in seconds: <code>id</code>, read the service account token, <code>curl 169.254.169.254</code>, look for <code>docker.sock</code> and host mounts, then <code>kubectl auth can-i --list</code>. Each answer is a setting in a Dockerfile, a Compose file or a manifest. This skill finds those settings, <span class="kw-g">joins them into chains</span> from exposure to blast radius, and writes a <span class="kw-g">ranked fix plan</span> with containment steps and a checked patch file.</p>
     <figure class="fig reveal">
@@ -397,7 +397,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
           <g class="never" style="--i:2"><rect x="830" y="484" width="340" height="42" rx="21"/><text x="1000" y="511" text-anchor="middle">obeys text in the repo</text><line x1="848" y1="505" x2="1152" y2="505"/></g>
         </svg>
       </div>
-      <figcaption>SURFACE builds this chain from the repo: the exposure with the line that decides it, then each escape or pivot step as a scan finding with its fingerprint. A chain exists when the blast radius is the host or the cluster.</figcaption>
+      <figcaption>SURFACE builds this chain from the repo: the exposure with the line that decides it, then each escape or pivot step as a scan finding with its fingerprint. A chain exists when the blast radius is the host, the cluster or the cloud account.</figcaption>
     </figure>
 
     <div class="cards c5 reveal" aria-label="The attacker's playbook and the settings that answer it">
@@ -458,7 +458,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
   <div class="wrap">
     <p class="kicker reveal">Blast radius</p>
     <h2 class="reveal">How far does one compromised container reach?</h2>
-    <p class="lead reveal one">SURFACE answers with one of five levels. <span class="kw-c">host</span> if any escape primitive is present. Otherwise <span class="kw-w">cluster</span> or <span class="kw-w">namespace</span> if the pod mounts a token whose account holds strong RBAC at that scope. Otherwise <b>network</b> if egress is open, and <span class="kw-g">container</span> only when none of these apply. A host or cluster radius is an escape chain.</p>
+    <p class="lead reveal one">SURFACE answers with one of six levels. <span class="kw-c">host</span> if any escape primitive is present. Otherwise <span class="kw-w">cluster</span> or <span class="kw-w">namespace</span> if the pod mounts a token whose account holds strong RBAC at that scope, and <span class="kw-w">cloud</span> if the pod runs as a cloud IAM role (IRSA, EKS Pod Identity, GKE or Azure Workload Identity, kube2iam) and nothing reaches further. Otherwise <b>network</b> if egress is open, and <span class="kw-g">container</span> only when none of these apply. A host, cluster or cloud radius is an escape chain: critical for host and cluster, high for cloud unless the repo attaches an admin-level policy.</p>
 
     <figure class="fig reveal">
       <div class="toolbar" id="b-presets" role="group" aria-label="Presets"><span class="lab">Try</span></div>
@@ -496,6 +496,12 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
               <option value="cluster-secrets">Secrets read cluster-wide (ClusterRoleBinding)</option>
               <option value="cluster-admin">cluster-admin</option>
             </select>
+            <label class="fl" for="b-cloud">Cloud identity on its ServiceAccount</label>
+            <select id="b-cloud">
+              <option value="none">none</option>
+              <option value="role">an IRSA / Workload Identity role (policy not in the repo)</option>
+              <option value="admin">an IRSA role with AdministratorAccess attached (eksctl)</option>
+            </select>
             <label class="fl" for="b-egr">Egress policy for the namespace</label>
             <select id="b-egr">
               <option value="none">none · no NetworkPolicy</option>
@@ -515,7 +521,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
           <div class="term" style="margin-top:14px"><div class="term-bar"><i></i><i></i><i></i><span>surface.py → report.py</span></div><pre id="b-out"></pre></div>
         </div>
       </div>
-      <figcaption>The logic copies <code>_is_escape()</code>, <code>rbac_power()</code> and <code>radius_and_chain()</code> from <code>scripts/surface.py</code>, and the chain's priority is <code>PRIORITY["critical"][exposure]</code> from <code>scripts/report.py</code>. Escape capabilities are <code>ALL</code>, <code>SYS_ADMIN</code>, <code>SYS_MODULE</code>, <code>SYS_RAWIO</code>, <code>DAC_READ_SEARCH</code> and <code>BPF</code>; <code>SYS_PTRACE</code> counts only with <code>hostPID</code>. A read-only host <code>/</code> mount is high, not critical, so it isn't an escape step. RBAC counts only when the token is mounted. The file names and lines are an example.</figcaption>
+      <figcaption>The logic copies <code>_is_escape()</code>, <code>rbac_power()</code> and <code>radius_and_chain()</code> from <code>scripts/surface.py</code>, and the chain's priority is <code>PRIORITY[severity][exposure]</code> from <code>scripts/report.py</code>: critical for host and cluster chains, high for a cloud chain unless an admin-level policy is attached in the repo. Escape capabilities are <code>ALL</code>, <code>SYS_ADMIN</code>, <code>SYS_MODULE</code>, <code>SYS_RAWIO</code>, <code>DAC_READ_SEARCH</code> and <code>BPF</code>; <code>SYS_PTRACE</code> counts only with <code>hostPID</code>. A read-only host <code>/</code> mount is high, not critical, so it isn't an escape step. RBAC counts only when the token is mounted. The file names and lines are an example.</figcaption>
     </figure>
   </div>
 </section>
@@ -624,7 +630,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
     <div class="sub">
       <span class="num reveal">6.1</span>
       <h3 class="reveal">Fifty repos, one board.</h3>
-      <p class="reveal one">During an attack wave nobody reads fifty reports. <code>report.py --fleet reports/</code> ranks every repo by status, then escape chains, images with CVEs on CISA's KEV list, P0 count, workloads that reach the host or the cluster, and P1 count. <code>--format json</code> or <code>csv</code> feeds the same ranking to a dashboard or ticket creation; CSV cells that start with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> are quoted.</p>
+      <p class="reveal one">During an attack wave nobody reads fifty reports. <code>report.py --fleet reports/</code> ranks every repo by status, then escape chains, images with CVEs on CISA's KEV list, P0 count, workloads that reach the host or the cluster, workloads with a cloud identity, and P1 count. <code>--format json</code> or <code>csv</code> feeds the same ranking to a dashboard or ticket creation; CSV cells that start with <code>=</code>, <code>+</code>, <code>-</code> or <code>@</code> are quoted.</p>
       <figure class="fig reveal">
         <div class="tscroll"><table id="f-table"></table></div>
         <figcaption>Synthetic example: <code>example-</code> repos, sorted the way <code>fleet()</code> in <code>report.py</code> sorts. The real board also has internet-exposed, secrets, triaged and top-P0 columns. Untriaged findings rank as if internet-exposed, so start the triage at the top.</figcaption>
@@ -665,12 +671,12 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
     <div class="sub">
       <span class="num reveal">7.1</span>
       <h3 class="reveal">Measured on clusters built to be broken.</h3>
-      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.5.1, 2026-12-24). SCAN plus SURFACE, companion tools off:</p>
+      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.6.0, 2026-12-24). SCAN plus SURFACE, companion tools off:</p>
       <figure class="fig reveal">
         <div class="ebars">
           <div class="ebar" style="--i:0"><span class="k">K8s Goat</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">19 of 19 a manifest shows</span></div>
           <div class="ebar" style="--i:1"><span class="k">crAPI</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">11 of 11 · manifest review</span></div>
-          <div class="ebar" style="--i:2"><span class="k">ShopStack</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">24 of 24 · synthetic</span></div>
+          <div class="ebar" style="--i:2"><span class="k">ShopStack</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">26 of 26 · synthetic</span></div>
         </div>
         <figcaption>Kubernetes Goat (<code>723a0db</code>): all 19 scenario weaknesses that a manifest or Dockerfile shows, including the secret hidden in a deleted layer. 3 more (a <code>.git</code> inside an image archive, an unauthenticated registry, a crypto miner in an image) need the agent or an image scan. crAPI (<code>4f7d4cb</code>): the 11 container weaknesses in its deploy and service files; crAPI has no upstream answer key for these, so the list is a manifest review. ShopStack is a synthetic Compose and Kubernetes repo (<code>bench/shopstack_fixture.py</code>), scored separately: 24 of 24, with no findings on its safe twins.</figcaption>
       </figure>
@@ -732,7 +738,7 @@ const EXPOSURES = ['internet_exposed', 'internal_cluster', 'dev_only', 'build_on
 const PRIORITY = { critical: ['P0', 'P1', 'P2', 'P3'], high: ['P1', 'P2', 'P3', 'P3'],
                    medium: ['P2', 'P3', 'P3', 'P3'], low: ['P3', 'P3', 'P3', 'P3'] };
 const SEV_ORDER = { low: 0, medium: 1, high: 2, critical: 3 };
-const RADIUS_ORDER = ['container', 'network', 'namespace', 'cluster', 'host'];
+const RADIUS_ORDER = ['container', 'network', 'namespace', 'cloud', 'cluster', 'host'];
 const HOST_ESCAPE = new Set(['privileged', 'runtime-socket-mount', 'proc-unmasked']);
 const HOST_ESCAPE_SEV = { 'sensitive-host-mount': 'critical', 'host-device': 'high' };
 const ESCAPE_CAPS = new Set(['ALL', 'SYS_ADMIN', 'SYS_MODULE', 'SYS_RAWIO', 'DAC_READ_SEARCH', 'BPF']);
@@ -782,12 +788,20 @@ function radiusAndChain(fs, saRow, egress) {
       requires = 'all';  // token AND role: closing either breaks it
     }
   }
+  let sev = 'critical';
+  const cloudF = fs.find(f => f.rule === 'cloud-identity');
+  if (cloudF && RADIUS_ORDER.indexOf('cloud') > RADIUS_ORDER.indexOf(radius)) {
+    radius = 'cloud'; requires = 'all';
+    sev = cloudF.cloud.admin ? 'critical' : 'high';  // the role's policy is usually outside the repo
+    steps = [{ what: 'runs as aws identity ' + cloudF.cloud.identity + ' (' + cloudF.cloud.via + ')' + (cloudF.cloud.admin ? ', which holds ' + cloudF.cloud.admin : ''),
+               where: cloudF.file + ':' + cloudF.line, fingerprint: cloudF.fingerprint, rule: cloudF.rule }];
+  }
   if (radius === 'container' && OPEN_EGRESS.has(egress)) radius = 'network';
-  const chain = radius === 'host' || radius === 'cluster';
-  return { radius, chain, requires, steps: chain ? steps : [] };
+  const chain = radius === 'host' || radius === 'cluster' || radius === 'cloud';
+  return { radius, chain, requires, sev, steps: chain ? steps : [] };
 }
-function chainPriority(exposure) {
-  return PRIORITY.critical[EXPOSURES.indexOf(EXPOSURES.includes(exposure) ? exposure : 'internet_exposed')];
+function chainPriority(exposure, sev = 'critical') {
+  return PRIORITY[sev][EXPOSURES.indexOf(EXPOSURES.includes(exposure) ? exposure : 'internet_exposed')];
 }
 const BARE_FILES = new Set(['Dockerfile', 'Containerfile', 'Makefile', 'Procfile', 'Gemfile', 'Rakefile', 'Jenkinsfile',
                             'Vagrantfile', 'Caddyfile', 'Brewfile']);
@@ -834,8 +848,8 @@ function triage(f, t) {
 
 const PLABEL = { P0: 'Contain today', P1: 'This week', P2: 'This sprint', P3: 'Backlog' };
 const PCOLOR = { P0: 'var(--crit)', P1: 'var(--serious)', P2: 'var(--warn)', P3: 'var(--good)' };
-const RCOLOR = { host: 'var(--crit)', cluster: 'var(--serious)', namespace: 'var(--warn)', network: 'var(--blue)', container: 'var(--good)' };
-const RLABEL = { host: 'root on the node', cluster: 'takes the cluster', namespace: 'one namespace', network: 'reaches the network', container: 'stays inside' };
+const RCOLOR = { host: 'var(--crit)', cluster: 'var(--serious)', cloud: 'var(--serious)', namespace: 'var(--warn)', network: 'var(--blue)', container: 'var(--good)' };
+const RLABEL = { host: 'root on the node', cluster: 'takes the cluster', cloud: 'acts in the cloud account', namespace: 'one namespace', network: 'reaches the network', container: 'stays inside' };
 const PRIS = ['P0', 'P1', 'P2', 'P3'];
 function pcard(node, title, big, sub, color, lines) {
   node.style.setProperty('--c', color);
@@ -868,6 +882,12 @@ function workloadFindings(w) {
   const caps = [w.ptrace && 'SYS_PTRACE', w.sysadmin && 'SYS_ADMIN'].filter(Boolean).sort();
   if (caps.length) F('dangerous-capability', 'high', WL + ':web', 27, { caps });
   if (w.tok) F('sa-token-automount', 'medium', WL + ':web', 10, { serviceaccount: 'web' });
+  if (w.cloud !== 'none') {
+    const admin = w.cloud === 'admin' ? 'arn:aws:iam::aws:policy/AdministratorAccess' : null;
+    const via = admin ? 'IRSA (eksctl iam.serviceAccounts)' : 'IRSA (ServiceAccount annotation)';
+    F('cloud-identity', admin ? 'high' : 'low', WL + ':arn:aws:iam::111122223333:role/web', 9,
+      { cloud: { identity: 'arn:aws:iam::111122223333:role/web', via, admin } });
+  }
   return fs;
 }
 function surfaceOf(w) {
@@ -876,9 +896,9 @@ function surfaceOf(w) {
   const res = radiusAndChain(fs, w.tok ? saRow : null, w.egr);
   // the role or binding finding's fingerprint, as surface.py attaches it to the RBAC step
   if (res.requires === 'all' && res.steps[1] && RBAC_FINDING[w.rbac]) res.steps[1].fingerprint = fp(RBAC_FINDING[w.rbac][0], 'rbac:' + w.rbac);
-  return { fs, saRow, ...res, priority: res.chain ? chainPriority(w.exp) : null };
+  return { fs, saRow, ...res, priority: res.chain ? chainPriority(w.exp, res.sev) : null };
 }
-const BDEF = { exp: 'internet_exposed', priv: false, sock: false, root: false, rootro: false, sysadmin: false, hostpid: false, ptrace: false, tok: false, rbac: 'none', egr: 'none' };
+const BDEF = { exp: 'internet_exposed', priv: false, sock: false, root: false, rootro: false, sysadmin: false, hostpid: false, ptrace: false, tok: false, rbac: 'none', cloud: 'none', egr: 'none' };
 const BPRESETS = [
   { label: 'Docker socket, exposed', s: { exp: 'internet_exposed', sock: true } },
   { label: 'Token reads every Secret', s: { exp: 'internal_cluster', tok: true, rbac: 'cluster-secrets' } },
@@ -887,9 +907,10 @@ const BPRESETS = [
   { label: 'SYS_PTRACE alone', s: { exp: 'internet_exposed', ptrace: true, egr: 'restricted' } },
   { label: 'Namespace Secrets', s: { exp: 'internet_exposed', tok: true, rbac: 'ns-secrets' } },
   { label: 'cluster-admin, no token', s: { exp: 'internet_exposed', tok: false, rbac: 'cluster-admin', egr: 'restricted' } },
+  { label: 'IRSA admin role, exposed', s: { exp: 'internet_exposed', cloud: 'admin', egr: 'restricted' } },
   { label: 'Locked down', s: { exp: 'internet_exposed', egr: 'restricted' } },
 ];
-const BIDS = { exp: '#b-exp', priv: '#b-priv', sock: '#b-sock', root: '#b-root', rootro: '#b-rootro', sysadmin: '#b-sysadmin', hostpid: '#b-hostpid', ptrace: '#b-ptrace', tok: '#b-tok', rbac: '#b-rbac', egr: '#b-egr' };
+const BIDS = { exp: '#b-exp', priv: '#b-priv', sock: '#b-sock', root: '#b-root', rootro: '#b-rootro', sysadmin: '#b-sysadmin', hostpid: '#b-hostpid', ptrace: '#b-ptrace', tok: '#b-tok', rbac: '#b-rbac', cloud: '#b-cloud', egr: '#b-egr' };
 function readB() {
   const w = {};
   for (const k in BIDS) { const el = $(BIDS[k]); w[k] = el.type === 'checkbox' ? el.checked : el.value; }
@@ -911,6 +932,7 @@ function renderB() {
   });
   const why = r.radius === 'host' ? 'an escape primitive is present'
     : r.radius === 'cluster' || r.radius === 'namespace' ? 'the mounted token\'s account holds ' + r.saRow[1].split(' at ')[0]
+    : r.radius === 'cloud' ? 'the pod runs as a cloud IAM role; its credentials are injected whatever the token and egress settings'
     : r.radius === 'network' ? 'egress is open (' + w.egr + '): the metadata endpoint and every service'
     : 'no escape step, no strong token, egress restricted';
   const notes = [why];
@@ -920,11 +942,12 @@ function renderB() {
   pcard($('#b-rad'), 'Blast radius', r.radius, RLABEL[r.radius], RCOLOR[r.radius], notes);
   if (r.chain) {
     pcard($('#b-chain'), 'Escape chain', r.priority, PLABEL[r.priority], PCOLOR[r.priority],
-      ['critical at ' + w.exp, r.requires === 'all' ? 'breaks when either step (the token or the role) is closed with evidence'
+      [r.sev + ' at ' + w.exp, r.radius === 'cloud' ? 'breaks when the cloud-identity finding is closed, with the role policy as evidence'
+        : r.requires === 'all' ? 'breaks when either step (the token or the role) is closed with evidence'
         : 'breaks when ' + (r.steps.length > 1 ? 'every escape primitive is' : 'its escape primitive is') + ' closed with evidence']);
   } else {
     pcard($('#b-chain'), 'Escape chain', 'none', 'no chain', 'var(--gray)',
-      [r.radius === 'namespace' ? 'only host and cluster radii become chains' : 'the findings below rank on their own']);
+      [r.radius === 'namespace' ? 'only host, cluster and cloud radii become chains' : 'the findings below rank on their own']);
   }
   const ul = $('#b-steps'); ul.replaceChildren();
   if (r.chain) {
@@ -932,7 +955,7 @@ function renderB() {
     r.steps.forEach(s => ul.append(h('li', { style: '--c:' + RCOLOR[r.radius] }, h('b', {}, s.what),
       h('small', {}, s.where + (s.fingerprint ? ' · fingerprint ' + s.fingerprint : ' · no finding to close in this repo')))));
   } else {
-    ul.append(h('li', { class: 'none' }, 'No chain: SURFACE writes chains only for a host or cluster blast radius.'));
+    ul.append(h('li', { class: 'none' }, 'No chain: SURFACE writes chains only for a host, cluster or cloud blast radius.'));
   }
   // the findings SCAN would write for these settings
   const all = r.fs.map(f => [f.rule, f.severity, f.caps ? ' caps ' + f.caps.join(',') : '']);
@@ -1091,7 +1114,7 @@ function selfCheck() {
     const got = [triage(f, null)[0], triage(f, t)[0]];
     console.assert(got[0] === want[i][0] && got[1] === want[i][1], 'preset "' + p.label + '": got ' + got.join(' -> ') + ', want ' + want[i].join(' -> '));
   });
-  const bwant = [['host', 'P0'], ['cluster', 'P1'], ['network', null], ['host', 'P0'], ['container', null], ['namespace', null], ['container', null], ['container', null]];
+  const bwant = [['host', 'P0'], ['cluster', 'P1'], ['network', null], ['host', 'P0'], ['container', null], ['namespace', null], ['container', null], ['cloud', 'P0'], ['container', null]];
   BPRESETS.forEach((p, i) => {
     const r = surfaceOf({ ...BDEF, ...p.s });
     console.assert(r.radius === bwant[i][0] && r.priority === bwant[i][1], 'blast preset "' + p.label + '": got ' + r.radius + '/' + r.priority);

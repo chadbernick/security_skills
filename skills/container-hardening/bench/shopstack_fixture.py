@@ -200,6 +200,56 @@ metadata: {{name: db, namespace: shop}}
 stringData:
   password: "{PW}"
 """,
+    "k8s/shop/exporter.yaml": f"""\
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: exporter
+  namespace: shop
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {{name: exporter, namespace: shop}}
+spec:
+  selector:
+    matchLabels: {{app: exporter}}
+  template:
+    metadata:
+      labels: {{app: exporter}}
+    spec:
+      serviceAccountName: exporter
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {{type: RuntimeDefault}}
+      containers:
+      - name: exporter
+        image: registry.example.com/shop/exporter:3.1.0@{D}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {{drop: [ALL]}}
+        resources: {{limits: {{memory: 128Mi}}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {{name: exporter, namespace: shop}}
+spec:
+  type: LoadBalancer
+  selector: {{app: exporter}}
+  ports: [{{port: 443}}]
+""",
+    "eksctl/cluster.yaml": """\
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+metadata: {name: shop-prod, region: us-east-1}
+iam:
+  withOIDC: true
+  serviceAccounts:
+  - metadata: {name: exporter, namespace: shop}
+    attachPolicyARNs: ["arn:aws:iam::aws:policy/AdministratorAccess"]
+""",
     # ---------------------------------------------------------------- kubernetes: safe twin namespace "web"
     "k8s/web/web.yaml": f"""\
 apiVersion: apps/v1

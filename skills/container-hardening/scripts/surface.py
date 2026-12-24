@@ -9,7 +9,8 @@ Stage 1 of the skill. Read-only and local. For every Compose service and Kuberne
   posture       non_root, read_only, no_new_privileges, caps_dropped, privileged, host namespaces and mounts,
                 service account token mounted, the RBAC the account holds, egress policy, secrets in env
   blast_radius  host (an escape primitive is present), cluster (the mounted token can take the cluster),
-                namespace, network (open egress reaches the metadata endpoint and every service) or container
+                cloud (the pod runs as a cloud IAM identity: IRSA, EKS Pod Identity, GKE or Azure Workload
+                Identity, kube2iam), namespace, network (open egress reaches the metadata endpoint and every service) or container
   chains        exposure -> escape/pivot steps, each step a scan finding with its fingerprint
 
 It also links Compose services to the Dockerfiles they build, lists dev overlays, Helm templates it couldn't
@@ -37,7 +38,9 @@ import scan as S  # noqa: E402
 
 HOST_ESCAPE = {"privileged", "runtime-socket-mount", "proc-unmasked"}
 HOST_ESCAPE_SEV = {"sensitive-host-mount": "critical", "host-device": "high"}
-RADIUS_ORDER = ["container", "network", "namespace", "cluster", "host"]
+# cloud sits below cluster: cluster-admin can run a pod as any ServiceAccount, cloud-bound ones included, and a
+# host escape reaches every pod's credentials on the node
+RADIUS_ORDER = ["container", "network", "namespace", "cloud", "cluster", "host"]
 EXPOSURE_ORDER = ["build_only", "dev_only", "internal_cluster", "internet_exposed"]
 
 
@@ -277,11 +280,23 @@ def posture(repo: str, findings: list[dict] | None = None) -> dict:
                          {"what": f"the account holds {sa_row[1]}", "where": sa_row[1].rsplit(" at ", 1)[-1],
                           "fingerprint": (sa_row[2] or [None])[0], "fingerprints": sa_row[2], "rule": "rbac"}]
                 mode = "all"
+        chain_sev = "critical"
+        cloud_f = next((f for f in fs if f["rule"] == "cloud-identity"), None)
+        if cloud_f and RADIUS_ORDER.index("cloud") > RADIUS_ORDER.index(radius):
+            ci = cloud_f.get("cloud") or {}
+            radius, mode = "cloud", "all"
+            # the role's permissions are usually defined outside the repo: high unless an admin-level policy is
+            # attached here; the agent records a chain with the role policy as evidence when it's broader
+            chain_sev = "critical" if ci.get("admin") else "high"
+            steps = [{"what": f"runs as {ci.get('provider')} identity {ci.get('identity')} ({ci.get('via')})" +
+                      (f", which holds {ci['admin']}" if ci.get("admin") else ""),
+                      "where": f"{cloud_f['file']}:{cloud_f['line']}", "fingerprint": cloud_f["fingerprint"],
+                      "rule": cloud_f["rule"]}]
         if radius == "container" and egress in ("none", "ingress-only", "allows-metadata", "default network"):
             radius = "network"
-        if radius in ("host", "cluster"):
+        if radius in ("host", "cluster", "cloud"):
             chains.append({"workload": wl, "kind": kind, "exposure": exposure, "entry": why,
-                           "blast_radius": radius, "severity": "critical", "steps": steps,
+                           "blast_radius": radius, "severity": chain_sev, "steps": steps,
                            "requires": mode, "where": f"{file}:{line}"})
         return radius
 
@@ -313,7 +328,8 @@ def posture(repo: str, findings: list[dict] | None = None) -> dict:
                      "non_root": nonroot, "read_only": s["read_only"], "no_new_privileges": bool(opts.get(
                          "no-new-privileges")), "caps_dropped": s["caps_dropped"], "privileged": s["privileged"],
                      "caps_added": s["caps_added"], "host_namespaces": s["host_namespaces"],
-                     "host_mounts": s["host_mounts"], "sa_token_mounted": "n/a", "rbac": None, "egress": egress,
+                     "host_mounts": s["host_mounts"], "sa_token_mounted": "n/a", "rbac": None,
+                     "cloud_identity": None, "cloud_admin": False, "egress": egress,
                      "secrets_in_env": s["secrets_in_env"], "blast_radius": radius})
         if cs.dockerfile:
             links.append({"service": wl, "compose_file": cs.file, "dockerfile": cs.dockerfile, "context": ctx,
@@ -388,7 +404,12 @@ def posture(repo: str, findings: list[dict] | None = None) -> dict:
                      "caps_dropped": s["caps_dropped"], "privileged": s["privileged"], "caps_added": s["caps_added"],
                      "host_namespaces": s["host_namespaces"], "host_mounts": s["host_mounts"],
                      "service_account": sa, "sa_token_mounted": "yes" if tok else "no",
-                     "rbac": sa_row[1] if sa_row[0] != "none" else None, "egress": egress,
+                     "rbac": sa_row[1] if sa_row[0] != "none" else None,
+                     "cloud_identity": "; ".join(f"{(f.get('cloud') or {}).get('provider')}: "
+                                                 f"{(f.get('cloud') or {}).get('identity')}"
+                                                 for f in fs if f["rule"] == "cloud-identity") or None,
+                     "cloud_admin": any((f.get("cloud") or {}).get("admin") for f in fs if f["rule"] == "cloud-identity"),
+                     "egress": egress,
                      "secrets_in_env": s["secrets_in_env"], "blast_radius": radius})
     gaps = []
     ns_labels = {o.name: R._get(o.doc, "metadata", "labels") or {} for o in inv.k8s if o.kind == "Namespace"}
@@ -447,14 +468,15 @@ def to_md(s: dict) -> str:
                      " → ".join(f"{x['what']} `{x['where']}`" for x in c["steps"]))
         L.append("")
     L += ["## Workload posture", "", "| Workload | Exposure | Non-root | RO rootfs | Privileged / escape | SA token | "
-          "RBAC | Egress | Blast radius |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+          "RBAC | Cloud identity | Egress | Blast radius |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     order = sorted(rows, key=lambda r: (-RADIUS_ORDER.index(r["blast_radius"]),
                                         -EXPOSURE_ORDER.index(r["exposure"]), r["workload"]))
     for r in order:
         esc = ", ".join(filter(None, ["privileged" if r["privileged"] else "", ", ".join(r["host_namespaces"]),
                                       ", ".join(r["host_mounts"][:3]), ", ".join(r["caps_added"])])) or "—"
         L.append(f"| {r['workload']} | {r['exposure']} | {r['non_root']} | {'yes' if r['read_only'] else 'no'} | {esc} "
-                 f"| {r['sa_token_mounted']} | {(r.get('rbac') or '—').replace('|', '/')} | {r['egress']} | "
+                 f"| {r['sa_token_mounted']} | {(r.get('rbac') or '—').replace('|', '/')} | {r.get('cloud_identity') or '—'} | "
+                 f"{r['egress']} | "
                  f"**{r['blast_radius']}** |")
     L.append("")
     if s["links"]:

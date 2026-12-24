@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ch_rules as R  # noqa: E402
 import ch_yaml as Y  # noqa: E402
 
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next",
              "bin", "obj", ".tox", "reports", "runs", "logs", ".terraform", ".cache"} | TEST_DIRS
@@ -234,9 +234,10 @@ def check(inv: Inventory) -> list[dict]:
         base = (root / cs.file).parent
         out += R.check_compose_service(cs, inv.dockerfiles, tracked(base))
     sa = R.sa_automount_map(inv.k8s)
+    cloud = R.cloud_identities(inv.k8s)
     for o in inv.k8s:
         if o.kind in R.WORKLOAD_KINDS:
-            out += R.check_k8s_workload(o, sa)
+            out += R.check_k8s_workload(o, sa, cloud)
         elif o.kind in ("Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"):
             out += R.check_rbac(o)
         else:

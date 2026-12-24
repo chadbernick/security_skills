@@ -8,7 +8,7 @@ Standard-library Python 3.11+. No Docker or kubectl needed.
 
 ## What it does
 
-1. **Surface** (`scripts/surface.py`): every Compose service and Kubernetes workload, with its exposure (LoadBalancer/NodePort, Ingress, HTTPRoute, hostNetwork, ports on every interface), posture (non-root, read-only, capabilities, host mounts, service account token, RBAC, egress) and blast radius (`host`, `cluster`, `namespace`, `network`, `container`). Escape and pivot chains are built from the findings.
+1. **Surface** (`scripts/surface.py`): every Compose service and Kubernetes workload, with its exposure (LoadBalancer/NodePort, Ingress, HTTPRoute, hostNetwork, ports on every interface), posture (non-root, read-only, capabilities, host mounts, service account token, RBAC, cloud identity, egress) and blast radius (`host`, `cluster`, `cloud`, `namespace`, `network`, `container`). Escape and pivot chains are built from the findings.
 2. **Scan** (`scripts/scan.py`): Dockerfiles, Compose files and multi-document Kubernetes manifests. It reads Compose and its Dockerfiles together, so a `user: root` over a non-root `USER` and the build context's `.dockerignore` are both checked. Optional vetted companions: hadolint, checkov, and grype (`--image`, with CISA KEV).
 3. **Agent review** (`cookbook/triage.md`): the agent confirms critical and high findings and chains with `file:line` evidence, and records prompt-injection attempts it finds in the repo.
 4. **Report** (`scripts/report.py`): priorities P0 to P3 are computed from severity × exposure, and a downgrade without evidence is rejected. The report includes containment steps, SARIF 2.1.0, a fleet board (`--fleet`, md/json/csv) and `--web-scan` to join web-app-hardening findings to the workload they run in. `scripts/mkpatch.py --suggest` writes a patch for the mechanical fixes and checks it with `git apply --check`.
@@ -49,7 +49,7 @@ Benchmark results at the commits pinned in `bench/expected.json`:
 | --- | --- | --- |
 | Kubernetes Goat | 19 of 19 | 3 more scenarios need the agent or an image scan |
 | crAPI | 11 of 11 | a manifest review, since crAPI has no upstream answer key for container weaknesses |
-| ShopStack (synthetic) | 24 of 24 | no findings on the safe twins |
+| ShopStack (synthetic) | 26 of 26 | no findings on the safe twins |
 
 The tests generate their inputs at run time, so no stored file looks like a vulnerable app or a real credential.
 
