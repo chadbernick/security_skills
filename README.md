@@ -17,8 +17,9 @@ The skills were built for a holding company rolling security practice out to its
 
 <table>
 <tr>
-<td width="50%"><a href="skills/cve-triage/README.md"><img src="skills/cve-triage/images/01_cve_triage_hero.svg" alt="cve-triage: from 50 CVEs to one page leadership can act on"></a></td>
-<td width="50%"><a href="skills/incident-response/README.md"><img src="skills/incident-response/images/01_incident_response_hero.svg" alt="incident-response: your team's checklist and scribe until the MSP takes over"></a></td>
+<td width="33%"><a href="skills/cve-triage/README.md"><img src="skills/cve-triage/images/01_cve_triage_hero.svg" alt="cve-triage: from 50 CVEs to one page leadership can act on"></a></td>
+<td width="33%"><a href="skills/web-app-hardening/README.md"><img src="skills/web-app-hardening/images/01_web_app_hardening_hero.svg" alt="web-app-hardening: map, scan and confirm the weaknesses an AI-driven attacker would hit first"></a></td>
+<td width="33%"><a href="skills/incident-response/README.md"><img src="skills/incident-response/images/01_incident_response_hero.svg" alt="incident-response: your team's checklist and scribe until the MSP takes over"></a></td>
 </tr>
 </table>
 

@@ -3,6 +3,10 @@
 > **Review a web app's source the way an AI-driven attacker would read it, confirm each weakness in the code with evidence, and get a ranked fix plan with containment steps, a patch file and regression tests.**
 > Run the skill in your agentic coding tool of choice, including Claude Code, Kiro, Codex and Pi, or run the scripts on their own.
 
+<p align="center">
+  <img src="images/01_web_app_hardening_hero.svg" alt="web-app-hardening reads a repo's routes, exposed surface, code and lockfiles, maps the attack surface, scans, has the agent confirm each finding with file:line evidence and audit route authorization, then computes priorities and writes a report with the P0 items to contain today, a checked patch file and regression tests. It never changes your code, runs your app or obeys text in the repo." width="880">
+</p>
+
 Automated attackers (ARTEX, XBOW-class agents, LLM exploit chains) start where a pentester would: the routes, the exposed API docs, the framework version, the endpoint that forgot an ownership check. They do it in minutes and in parallel. `/web-app-hardening` walks a repo the same way, so you see that map first. Scripts find the leads, the agent confirms each one by reading the code and citing the `file:line` that proves it, and a script, not the model, computes the priority. **It never changes your code, runs your app or applies a patch. Your engineers apply the fixes.**
 
 ---
@@ -55,6 +59,11 @@ A line scanner and an AI reviewer fail in opposite ways. Pattern matching is fas
 
 So the skill splits the work:
 
+<p align="center">
+  <img src="images/02_four_stages.png" alt="The four stages: surface.py maps what an attacker sees first, scan.py finds the leads, the agent confirms each one in context and audits authorization, and report.py ranks the findings and hands over a patch and regression tests" width="880">
+</p>
+
+
 | Stage | Who does it | What comes out |
 |---|---|---|
 | **1. Surface** | `surface.py` | Frameworks and security libraries per service; every route with its method, `file:line` and the auth middleware in view; GraphQL queries and mutations; exposed docs, actuator, GraphiQL, source maps, `.env` files; Next.js routes outside the middleware matcher; multi-tenant signals; gaps such as login and payment routes with no rate limit |
@@ -63,6 +72,10 @@ So the skill splits the work:
 | **4. Report** | `report.py`, `mkpatch.py` | P0 to P3 computed from severity and exposure, a containment step for each P0 and P1, shared root causes, a patch checked with `git apply --check`, and regression tests |
 
 A downgrade needs evidence. If the agent says a finding is behind login, or a false positive, the record has to cite a `file:line` inside the repo that exists, or `report.py` rejects it and keeps the worst-case rank.
+
+<p align="center">
+  <img src="images/03_triage_record.png" alt="The explainer's triage simulator: a critical SQL injection marked confirmed and behind login, but with no evidence, is rejected by report.py and stays P0" width="880">
+</p>
 
 ---
 
@@ -75,6 +88,14 @@ A downgrade needs evidence. If the agent says a finding is behind login, or a fa
 | **incident** | you're under attack and need an answer in minutes | recon and gaps, then only the classes an attacker turns into a breach first (RCE, injection, auth bypass, SSRF, file reads and writes, secrets, exposed debug, KEV dependencies); containment steps from `cookbook/under-attack.md` |
 | **hardening** (default) | a full review | all four stages, the authorization matrix for up to 20 route files, the report, the patch file and regression tests |
 | **pr** | every pull request | only what the change touches, including the whole statement, the line its tainted input came from, and deletions anywhere in a file for rules about something missing; companion tools on the changed files only; SARIF; exit code 2 on a new high or critical finding |
+
+### The route review
+
+The worst API bug has no bad line: it's the ownership check that isn't there. No scanner flags an absence across files, so the agent fills in one row per route, each answer with its `file:line`, and `report.py` turns the row's worst problem into a priority. Multi-tenant apps get a tenant-scope column, and money, coupon and quota routes a concurrency column.
+
+<p align="center">
+  <img src="images/04_route_authorization.png" alt="The explainer's route builder: a logged-in user can load an invoice from another customer's organization, which is a cross-tenant finding at P1, with the fix and the cross-tenant regression test" width="880">
+</p>
 
 ### What runs on your machine
 
@@ -102,6 +123,10 @@ A reviewed finding can be suppressed in `.web-hardening-ignore.json` with `scan.
 ### Fleets
 
 During an attack wave nobody reads fifty reports. Run the deterministic stages across every repo, then `report.py --fleet reports/` ranks them on one board: status, CISA KEV dependencies, P0 count, exposed recon surface, and services with no rate limit. `--format json` or `--format csv` feeds the same ranking to a dashboard, a chat alert or ticket creation.
+
+<p align="center">
+  <img src="images/05_fleet_board.png" alt="A sample fleet board: five repos ranked by status, KEV dependencies, P0 count, recon surface and services without a rate limit" width="880">
+</p>
 
 ---
 
@@ -148,6 +173,7 @@ Upload the SARIF with `github/codeql-action/upload-sarif`. Read the suppression 
 web-app-hardening/
 ├── README.md                     # this page
 ├── SKILL.md                      # workflow, rules and output contract, for the agent
+├── images/                       # README images, from the explainer
 ├── explainer/index.html          # interactive walkthrough, no network
 ├── cookbook/                     # one page per weakness class: what it is, the fix per stack, how to verify
 │   ├── triage.md                 # how the agent confirms findings and fills in the authorization matrix
