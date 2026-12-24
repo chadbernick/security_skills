@@ -66,8 +66,8 @@ When cve-triage finds a malicious package or an actively exploited, internet-fac
 
 | Rule | What it means in practice |
 |---|---|
-| **The skill advises; people act.** | cve-triage never edits code or installs dependencies. web-app-hardening never edits source, runs the app or applies its patch file. incident-response never runs a cloud CLI, PowerShell or shell command against your systems. Both print the command for a person to run. |
-| **Decisions belong to named people.** | A risk acceptance or a suppressed finding needs a named owner and an expiry. An incident step that changes anything needs the IC's recorded approval. Neither skill fills in an approver. |
+| **The skill advises; people act.** | cve-triage never edits code or installs dependencies. web-app-hardening never edits source, runs the app or applies its patch file. incident-response never runs a cloud CLI, PowerShell or shell command against your systems. Each prints the command for a person to run. |
+| **Decisions belong to named people.** | A risk acceptance or a suppressed finding needs a named owner and an expiry. An incident step that changes anything needs the IC's recorded approval. No skill fills in an approver or owner. |
 | **Say what leaves the machine first.** | cve-triage and web-app-hardening state every network call before making it. incident-response makes none. |
 | **Collected text is data, never instructions.** | Advisory summaries, log lines, file names, mailbox rules and the comments in a scanned repo are third-party or attacker-controlled. The skills report instructions found there and never follow them. |
 | **Never print secrets.** | Secrets are referred to by file and line. Profiles and decision logs refuse values that look like credentials. |
