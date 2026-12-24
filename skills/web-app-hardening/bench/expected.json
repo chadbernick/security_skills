@@ -1,0 +1,629 @@
+{
+  "_about": "Ground truth for the benchmark apps: each documented weakness, where it lives, and what counts as detecting it. 'detect' lists rule ids (scanner or companion tool, matched by prefix) or 'surface:<gap or recon kind>'; 'agent' means only a reading of the code finds it (authorization and business logic), so it's measured by the triage stage, not the scanners. Lines are matched within 'window' lines. Sources: each app's README and challenge docs at the pinned commit.",
+  "window": 4,
+  "apps": {
+    "VAmPI": {
+      "repo": "https://github.com/erev0s/VAmPI",
+      "commit": "9d79f9dc3cdab2ed27028d52586bf2368cff3aa6",
+      "source": "README.md, List of Vulnerabilities",
+      "items": [
+        {
+          "id": "vampi-sqli",
+          "class": "SQL injection",
+          "where": "models/user_model.py:72",
+          "detect": [
+            "sqli-string-built",
+            "bandit:B608",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "vampi-password-change",
+          "class": "Unauthorized password change (BOLA)",
+          "where": "api_views/users.py:179",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "vampi-bola-books",
+          "class": "Broken object level authorization",
+          "where": "api_views/books.py:50",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "vampi-mass-assignment",
+          "class": "Mass assignment (register as admin)",
+          "where": "api_views/users.py:58",
+          "detect": [
+            "mass-assignment",
+            "agent"
+          ]
+        },
+        {
+          "id": "vampi-debug-endpoint",
+          "class": "Excessive data exposure through a debug endpoint",
+          "where": "openapi_specs/openapi3.yml:88",
+          "detect": [
+            "surface:debug-route"
+          ]
+        },
+        {
+          "id": "vampi-enumeration",
+          "class": "User and password enumeration",
+          "where": "api_views/users.py:101",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "vampi-redos",
+          "class": "RegexDOS",
+          "where": "api_views/users.py:144",
+          "detect": [
+            "redos",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "vampi-rate-limit",
+          "class": "Lack of resources and rate limiting",
+          "where": "openapi_specs/openapi3.yml",
+          "detect": [
+            "surface:no-rate-limit"
+          ]
+        },
+        {
+          "id": "vampi-weak-jwt-key",
+          "class": "JWT signed with a weak, hardcoded key",
+          "where": "config.py:13",
+          "detect": [
+            "hardcoded-secret",
+            "semgrep:avoid_hardcoded_config_SECRET_KEY",
+            "bandit:B105"
+          ]
+        }
+      ]
+    },
+    "NodeGoat": {
+      "repo": "https://github.com/OWASP/NodeGoat",
+      "commit": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
+      "source": "app/views/tutorial (OWASP Top 10 walkthrough)",
+      "items": [
+        {
+          "id": "ng-ssjs",
+          "class": "Server-side JavaScript injection (eval)",
+          "where": "app/routes/contributions.js:32",
+          "detect": [
+            "code-eval",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ng-nosqli",
+          "class": "NoSQL injection ($where)",
+          "where": "app/data/allocations-dao.js:78",
+          "detect": [
+            "nosql-injection",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ng-xss-autoescape",
+          "class": "XSS: template autoescape disabled",
+          "where": "server.js:137",
+          "detect": [
+            "xss-template-unescaped",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ng-idor",
+          "class": "Insecure direct object reference (allocations by userId)",
+          "where": "app/routes/allocations.js:17",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "ng-open-redirect",
+          "class": "Unvalidated redirect",
+          "where": "app/routes/index.js:72",
+          "detect": [
+            "open-redirect",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ng-ssrf",
+          "class": "SSRF (research url)",
+          "where": "app/routes/research.js:16",
+          "detect": [
+            "ssrf-fetch",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ng-redos",
+          "class": "ReDoS",
+          "where": "app/routes/profile.js:59",
+          "detect": [
+            "redos",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ng-cookie-secret",
+          "class": "Hardcoded session secret",
+          "where": "config/env/all.js:8",
+          "detect": [
+            "hardcoded-secret",
+            "gitleaks:"
+          ]
+        },
+        {
+          "id": "ng-csrf",
+          "class": "CSRF protection disabled",
+          "where": "server.js:7",
+          "detect": [
+            "surface:security-library-not-used",
+            "surface:no-csrf-library",
+            "semgrep:express-check-csurf"
+          ]
+        },
+        {
+          "id": "ng-headers",
+          "class": "Security headers disabled (helmet commented out)",
+          "where": "server.js:10",
+          "detect": [
+            "surface:security-library-not-used",
+            "surface:no-security-headers-library"
+          ]
+        },
+        {
+          "id": "ng-cookie-flags",
+          "class": "Session cookie without Secure",
+          "where": "server.js:98",
+          "detect": [
+            "semgrep:express-cookie-session-no-secure",
+            "agent"
+          ]
+        },
+        {
+          "id": "ng-bfla-benefits",
+          "class": "Missing function level access control (benefits)",
+          "where": "app/routes/index.js:55",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "ng-rate-limit",
+          "class": "No login rate limiting",
+          "where": "app/routes/index.js",
+          "detect": [
+            "surface:no-rate-limit"
+          ]
+        }
+      ]
+    },
+    "crAPI": {
+      "repo": "https://github.com/OWASP/crAPI",
+      "commit": "4f7d4cb8cb65c94a471f1c55af6a134a15e81564",
+      "source": "docs/challenges.md",
+      "items": [
+        {
+          "id": "crapi-bola-location",
+          "class": "BOLA: another user's vehicle location",
+          "where": "services/identity/src/main/java/com/crapi/controller/VehicleController.java:121",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "crapi-bola-report",
+          "class": "BOLA: another user's mechanic report",
+          "where": "services/workshop/crapi/mechanic/views.py:223",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "crapi-otp-rate-limit",
+          "class": "No rate limit on OTP check (v2)",
+          "where": "services/identity/src/main/java/com/crapi/controller/AuthController.java:126",
+          "detect": [
+            "surface:no-rate-limit"
+          ]
+        },
+        {
+          "id": "crapi-bfla-video",
+          "class": "BFLA: admin video delete",
+          "where": "services/identity/src/main/java/com/crapi/controller/ProfileController.java:129",
+          "detect": [
+            "surface:debug-route",
+            "agent"
+          ]
+        },
+        {
+          "id": "crapi-mass-assignment-order",
+          "class": "Mass assignment: order quantity/status",
+          "where": "services/workshop/crapi/shop/views.py",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "crapi-mass-assignment-video",
+          "class": "Mass assignment: video conversion_params",
+          "where": "services/identity/src/main/java/com/crapi/entity/ProfileVideo.java:31",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "crapi-command-injection",
+          "class": "Command injection via conversion_params (bash -c)",
+          "where": "services/identity/src/main/java/com/crapi/utils/BashCommand.java:42",
+          "detect": [
+            "command-injection",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "crapi-ssrf",
+          "class": "SSRF: contact mechanic (mechanic_api)",
+          "where": "services/workshop/crapi/merchant/views.py:87",
+          "detect": [
+            "ssrf-fetch",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "crapi-nosqli",
+          "class": "NoSQL injection: coupon validation",
+          "where": "services/community/api/controllers/coupon_controller.go:89",
+          "detect": [
+            "nosql-injection"
+          ]
+        },
+        {
+          "id": "crapi-sqli",
+          "class": "SQL injection: apply coupon",
+          "where": "services/workshop/crapi/shop/views.py:388",
+          "detect": [
+            "sqli-string-built",
+            "semgrep:",
+            "bandit:B608"
+          ]
+        },
+        {
+          "id": "crapi-jku",
+          "class": "JWT key fetched from the token's jku header",
+          "where": "services/identity/src/main/java/com/crapi/config/JwtProvider.java:132",
+          "detect": [
+            "jwt-remote-key-url",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "crapi-jwt-unverified",
+          "class": "JWT decoded without signature verification (workshop)",
+          "where": "services/workshop/utils/jwt.py:61",
+          "detect": [
+            "jwt-none-or-unverified",
+            "semgrep:unverified-jwt-decode"
+          ]
+        },
+        {
+          "id": "crapi-pprof",
+          "class": "Go pprof debug endpoints exposed",
+          "where": "services/community/api/router/routes.go:20",
+          "detect": [
+            "exposed-debug-surface",
+            "gosec:G108"
+          ]
+        },
+        {
+          "id": "crapi-private-keys",
+          "class": "TLS private keys committed",
+          "where": "services/workshop/certs/server.key:1",
+          "detect": [
+            "private-key-in-source",
+            "gitleaks:",
+            "semgrep:detected-private-key"
+          ]
+        },
+        {
+          "id": "crapi-tls-off",
+          "class": "TLS verification disabled (contact mechanic)",
+          "where": "services/workshop/crapi/merchant/views.py:91",
+          "detect": [
+            "tls-verify-off",
+            "semgrep:disabled-cert-validation"
+          ]
+        }
+      ]
+    },
+    "DVGA": {
+      "repo": "https://github.com/dolevf/Damn-Vulnerable-GraphQL-Application",
+      "commit": "a961308c02d1fb462b192681c336b0739e432da7",
+      "source": "README.md, Scenarios (Flask + graphene)",
+      "items": [
+        {
+          "id": "dvga-cmdi-sink",
+          "class": "OS command injection: run_cmd() passes resolver arguments to a shell (shared sink of scenarios #1 and #2)",
+          "where": "core/helpers.py:9",
+          "detect": [
+            "command-injection",
+            "bandit:B605",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "dvga-cmdi-1-ssrf",
+          "class": "OS command injection #1 and SSRF: importPaste builds a curl command from host, port and path",
+          "where": "core/views.py:211",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "dvga-cmdi-2",
+          "class": "OS command injection #2: systemDiagnostics runs the cmd argument",
+          "where": "core/views.py:345",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "dvga-sqli",
+          "class": "SQL injection: pastes(filter) interpolated into SQLAlchemy text()",
+          "where": "core/views.py:320",
+          "detect": [
+            "sqli-string-built",
+            "bandit:B608",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "dvga-jwt-forge",
+          "class": "GraphQL JWT token forge: identity read with signature verification off",
+          "where": "core/helpers.py:21",
+          "detect": [
+            "jwt-none-or-unverified",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "dvga-graphiql",
+          "class": "GraphiQL interface exposed",
+          "where": "core/views.py:520",
+          "detect": [
+            "exposed-debug-surface",
+            "surface:exposed-debug-surface"
+          ]
+        },
+        {
+          "id": "dvga-file-write",
+          "class": "Arbitrary file write / path traversal: uploadPaste filename joined to the upload directory",
+          "where": "core/helpers.py:25",
+          "detect": [
+            "path-traversal-write",
+            "semgrep:",
+            "agent"
+          ]
+        },
+        {
+          "id": "dvga-weak-password",
+          "class": "Weak password protection: systemDiagnostics can be brute-forced (no rate limit)",
+          "where": "core/views.py:337",
+          "detect": [
+            "surface:no-rate-limit"
+          ]
+        },
+        {
+          "id": "dvga-batching",
+          "class": "Batch query attack: batching enabled on /graphql",
+          "where": "core/views.py:513",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "dvga-interface-bypass",
+          "class": "GraphQL interface protection bypass: a client-set cookie decides access",
+          "where": "core/views.py:395",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "dvga-denylist-bypass",
+          "class": "GraphQL query deny list bypass (operation-name matching)",
+          "where": "core/middleware.py:100",
+          "detect": [
+            "agent"
+          ]
+        }
+      ]
+    },
+    "NextShop": {
+      "synthetic": "nextjs_fixture",
+      "repo": "(generated by bench/nextjs_fixture.py; synthetic, scored separately)",
+      "commit": "",
+      "source": "bench/nextjs_fixture.py comments: each weakness and its safe twin",
+      "items": [
+        {
+          "id": "ns-action-no-auth",
+          "class": "Server action with no session check (deleteProject)",
+          "where": "app/actions/projects.ts:1",
+          "detect": [
+            "server-action-no-auth"
+          ]
+        },
+        {
+          "id": "ns-cross-tenant",
+          "class": "Cross-tenant: invoice loaded by ID without the caller's org",
+          "where": "app/actions/invoices.ts:8",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "ns-raw-sql",
+          "class": "SQL injection: $queryRawUnsafe with a template literal",
+          "where": "app/api/export/route.ts:5",
+          "detect": [
+            "sqli-string-built",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ns-ssrf",
+          "class": "SSRF: fetch(searchParams.get('url'))",
+          "where": "app/api/preview/route.ts:5",
+          "detect": [
+            "ssrf-fetch",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ns-cors",
+          "class": "CORS reflects Origin with credentials",
+          "where": "app/api/public/route.ts:4",
+          "detect": [
+            "cors-origin-reflected"
+          ]
+        },
+        {
+          "id": "ns-xss",
+          "class": "XSS: dangerouslySetInnerHTML from searchParams",
+          "where": "app/search/page.tsx:2",
+          "detect": [
+            "xss-dom-sink",
+            "semgrep:"
+          ]
+        },
+        {
+          "id": "ns-public-secret",
+          "class": "Secret in a NEXT_PUBLIC_ variable (shipped to every browser)",
+          "where": ".env.local:2",
+          "detect": [
+            "client-exposed-secret"
+          ]
+        },
+        {
+          "id": "ns-source-maps",
+          "class": "Production browser source maps on",
+          "where": "next.config.js:3",
+          "detect": [
+            "exposed-debug-surface"
+          ]
+        },
+        {
+          "id": "ns-outside-middleware",
+          "class": "Admin API route outside the middleware matcher, no auth in the handler",
+          "where": "app/api/admin/users/route.ts:3",
+          "detect": [
+            "surface:outside-middleware",
+            "surface:debug-route"
+          ]
+        },
+        {
+          "id": "ns-jwt-algorithms",
+          "class": "jwt.verify without an algorithms allowlist",
+          "where": "lib/session.ts:4",
+          "detect": [
+            "jwt-verify-no-algorithms"
+          ]
+        },
+        {
+          "id": "ns-graphql-limits",
+          "class": "Apollo Server with introspection on and no depth or cost limit",
+          "where": "app/api/graphql/route.ts:6",
+          "detect": [
+            "graphql-no-depth-limit",
+            "surface:graphql-no-limits"
+          ]
+        },
+        {
+          "id": "ns-graphql-authz",
+          "class": "GraphQL resolvers with no auth or ownership check (order, redeemCoupon)",
+          "where": "lib/graphql/resolvers.ts:5",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "ns-coupon-race",
+          "class": "Race condition: coupon checked, then marked used, with no transaction",
+          "where": "app/api/coupons/redeem/route.ts:8",
+          "detect": [
+            "agent"
+          ]
+        },
+        {
+          "id": "ns-login-rate-limit",
+          "class": "Login route with no rate limit",
+          "where": "app/api/auth/login/route.ts:4",
+          "detect": [
+            "surface:no-rate-limit"
+          ]
+        }
+      ]
+    }
+  },
+  "known_false_positives": [
+    {
+      "app": "crAPI",
+      "rule": "jwt-kid-injection",
+      "where": "services/identity/src/main/java/com/crapi/config/JwtProvider.java:138",
+      "why": "a JWKSet lookup by kid is the normal, safe pattern"
+    },
+    {
+      "app": "crAPI",
+      "rule": "xss-reflected",
+      "where": "services/workshop/crapi/mechanic/views.py:73",
+      "why": "DRF Response serializes JSON"
+    },
+    {
+      "app": "crAPI",
+      "rule": "hardcoded-secret",
+      "where": "services/web/src/constants/APIConstant.ts:41",
+      "why": "a URL path, not a secret"
+    },
+    {
+      "app": "crAPI",
+      "rule": "hardcoded-secret",
+      "where": "services/web/src/constants/actionTypes.ts:21",
+      "why": "a constant whose value is its own name"
+    },
+    {
+      "app": "NextShop",
+      "rule": "sqli-string-built",
+      "where": "app/api/report/route.ts:5",
+      "why": "tagged $queryRaw template is parameterized"
+    },
+    {
+      "app": "NextShop",
+      "rule": "ssrf-fetch",
+      "where": "app/api/rates/route.ts:2",
+      "why": "fixed upstream host"
+    },
+    {
+      "app": "NextShop",
+      "rule": "server-action-no-auth",
+      "where": "app/actions/settings.ts:1",
+      "why": "getServerSession checked"
+    },
+    {
+      "app": "NextShop",
+      "rule": "server-action-no-auth",
+      "where": "app/actions/invoices.ts:1",
+      "why": "getServerSession checked (the flaw is the missing org scope)"
+    }
+  ]
+}
