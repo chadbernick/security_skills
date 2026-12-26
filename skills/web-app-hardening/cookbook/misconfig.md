@@ -15,6 +15,13 @@ Never reflect the request `Origin` header unchecked.
 ## Cookies (`HttpOnly=false`, `Secure=false`)
 Session cookies need `HttpOnly; Secure; SameSite=Lax` (or Strict). Without them, XSS reads the session and plain HTTP leaks it.
 
+## Auto-safe instances (remediation plan)
+SCAN computes the exact one-line edit, and marks the finding `autonomy: agent`, only where flipping the flag can't break legitimate use:
+- `debug-enabled`: a Python `debug=True` keyword or a `DEBUG`/`debug` assignment set unconditionally (an `if __name__ == "__main__":` guard is fine), outside development or test config (`DevelopmentConfig`, `config/dev.py`), and, in a Django settings file, only when `ALLOWED_HOSTS` is a non-empty list (Django won't serve with debug off and no hosts).
+- `cookie-insecure`: Python `SESSION_COOKIE_SECURE`, `SESSION_COOKIE_HTTPONLY`, `CSRF_COOKIE_SECURE`, `REMEMBER_COOKIE_SECURE` or `REMEMBER_COOKIE_HTTPONLY` set to `False`, `secure=False` on a one-line `set_cookie`, and `secure: false` on a one-line `res.cookie` / `setCookie` / `cookies.set` call.
+
+Everything else is for a person (`autonomy: human`): PHP settings, a flag set inside a condition, a line with a comment on it, `httpOnly: false` on a cookie (scripts may read a non-session cookie on purpose, and a double-submit CSRF cookie has to be readable), and `express-session` cookie options (with `secure: true` behind a TLS proxy and no `trust proxy`, the session cookie stops being sent and logins break). `MKPATCH --from-plan` builds the auto-safe patch; `--verify` rescans a copy.
+
 ## Also check (not detected by a line scanner)
 Security headers: `Content-Security-Policy`, `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `frame-ancestors`/`X-Frame-Options`. Remove default accounts and sample apps. Turn off directory listing.
 

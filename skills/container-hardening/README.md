@@ -11,7 +11,7 @@ Standard-library Python 3.11+. No Docker or kubectl needed.
 1. **Surface** (`scripts/surface.py`): every Compose service and Kubernetes workload, with its exposure (LoadBalancer/NodePort, Ingress, HTTPRoute, hostNetwork, ports on every interface), posture (non-root, read-only, capabilities, host mounts, service account token, RBAC, cloud identity, egress) and blast radius (`host`, `cluster`, `cloud`, `namespace`, `network`, `container`). Escape and pivot chains are built from the findings.
 2. **Scan** (`scripts/scan.py`): Dockerfiles, Compose files and multi-document Kubernetes manifests. It reads Compose and its Dockerfiles together, so a `user: root` over a non-root `USER` and the build context's `.dockerignore` are both checked. Optional vetted companions: hadolint, checkov, and grype (`--image`, with CISA KEV).
 3. **Agent review** (`cookbook/triage.md`): the agent confirms critical and high findings and chains with `file:line` evidence, and records prompt-injection attempts it finds in the repo.
-4. **Report** (`scripts/report.py`): priorities P0 to P3 are computed from severity × exposure, and a downgrade without evidence is rejected. The report includes containment steps, SARIF 2.1.0, a fleet board (`--fleet`, md/json/csv) and `--web-scan` to join web-app-hardening findings to the workload they run in. `scripts/mkpatch.py --suggest` writes a patch for the mechanical fixes and checks it with `git apply --check`.
+4. **Report** (`scripts/report.py`): priorities P0 to P3 are computed from severity × exposure, and a downgrade without evidence is rejected. The report includes containment steps, SARIF 2.1.0, a fleet board (`--fleet`, md/json/csv) and `--web-scan` to join web-app-hardening findings to the workload they run in. `--plan` writes the remediation plan for an auto-remediation agent. `scripts/mkpatch.py` builds the auto-safe patch (`--from-plan`) or a patch for the mechanical fixes (`--suggest`), checks it with `git apply --check`, and with `--verify` rescans a temporary copy.
 
 ![Four stages: surface, scan, agent review, report](images/02_four_stages.png)
 
@@ -32,9 +32,25 @@ Every rule maps to a CWE, CIS Docker Benchmark v1.3.1 or CIS Kubernetes Benchmar
 ```
 python3 scripts/scan.py --repo . --out reports/scan.jsonl
 python3 scripts/surface.py --repo . --scan reports/scan.jsonl --out reports/surface.json
-python3 scripts/report.py --scan reports/scan.jsonl --surface reports/surface.json --repo . --out reports/report.md
+python3 scripts/report.py --scan reports/scan.jsonl --surface reports/surface.json --repo . --out reports/report.md \
+  --plan reports/remediation-plan.json
+python3 scripts/mkpatch.py --repo . --from-plan reports/remediation-plan.json --out reports/auto.patch --verify
 python3 scripts/mkpatch.py --repo . --suggest reports/scan.jsonl --out reports/fix.patch
 ```
+
+## Handoff to an auto-remediation agent
+
+`report.py --plan` writes a remediation plan in the remediation-plan/v1 format shared by the security skills. Each open item carries its computed priority and exposure, the triage verdict, and who may fix it. `autonomy: agent` with `draft: deterministic` marks the auto-safe items, which a tool may apply under CI. `human` items go to a person, with `draft: agent` (an LLM may draft a patch for review) or `none` (nothing to write in the repo). Escape chains name the step that breaks them first.
+
+Three fixes are auto-safe, and only on block-style YAML the fixer can prove it edits correctly:
+
+- Compose `security_opt: ["no-new-privileges:true"]`.
+- Compose `cap_drop: [ALL]`, only when the service runs as a non-root user (its `user:`, or the non-root `USER` of an image it builds) and has no `cap_add`.
+- Kubernetes `allowPrivilegeEscalation: false`.
+
+The skill hashes the line each fix replaces. The edited file must still parse to the original plus that one setting, and a rescan must show the finding closed and nothing new. A root entrypoint (the official postgres, mongo and nginx images) uses default capabilities to chown its data, switch user or bind port 80, so dropping all of them can stop it starting; those services go to a person.
+
+If the triage recorded text in the repo aimed at an AI, the plan sets `auto_remediate_blocked` and no LLM-drafted change may be made. Deterministic fixes still may. `mkpatch.py --from-plan` builds the auto-safe patch on its own. `--verify` applies a patch to a temporary copy, never the repo, and checks that it applies and parses, that the target findings are gone, that no new finding appears, and which chains broke. Make one patch per review-gated change.
 
 ## Tests and benchmark
 

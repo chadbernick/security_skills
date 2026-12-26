@@ -27,7 +27,7 @@ Open the repo in your agentic coding tool. Run `/web-app-hardening` to choose wh
 You need **Python 3.11 or newer** and nothing else. Every script uses the standard library only. Check with:
 
 ```bash
-python3 skills/web-app-hardening/scripts/scan.py --version   # web-app-hardening 0.5.1
+python3 skills/web-app-hardening/scripts/scan.py --version   # web-app-hardening 0.6.0
 ```
 
 On Windows, use `py -3` or `python` if `python3` isn't on your `PATH`.
@@ -69,7 +69,7 @@ So the skill splits the work:
 | **1. Surface** | `surface.py` | Frameworks and security libraries per service; every route with its method, `file:line` and the auth middleware in view; GraphQL queries and mutations; exposed docs, actuator, GraphiQL, source maps, `.env` files; Next.js routes outside the middleware matcher; multi-tenant signals; gaps such as login and payment routes with no rate limit |
 | **2. Scan** | `scan.py`, optionally the companion tools and `deps.py` | Injection, SSTI, XSS, XXE, deserialization, JWT forgery, SSRF, path traversal and file writes, Zip Slip, CORS reflection, secrets, ReDoS, GraphQL limits, known-vulnerable dependency versions |
 | **3. Review** | the agent, following `cookbook/triage.md` | A verdict and `file:line` evidence for every critical and high finding, and a route-by-route authorization matrix: authentication, ownership (BOLA), tenant scope, role checks (BFLA), body binding, and races on money routes |
-| **4. Report** | `report.py`, `mkpatch.py` | P0 to P3 computed from severity and exposure, a containment step for each P0 and P1, shared root causes, a patch checked with `git apply --check`, and regression tests |
+| **4. Report** | `report.py`, `mkpatch.py` | P0 to P3 computed from severity and exposure, a containment step for each P0 and P1, shared root causes, a remediation plan, patches checked with `git apply --check` and a rescan of a temporary copy, and regression tests |
 
 A downgrade needs evidence. If the agent says a finding is behind login, or a false positive, the record has to cite a `file:line` inside the repo that exists, or `report.py` rejects it and keeps the worst-case rank.
 
@@ -120,6 +120,20 @@ Comments, READMEs, fixtures and commit messages are written by whoever controls 
 
 A reviewed finding can be suppressed in `.web-hardening-ignore.json` with `scan.py suppress`, which needs a named owner, a reason, and an expiry within the limit for its severity: 30 days for critical, 90 for high, 180 for medium, 365 for low. `mitigated` and `false_positive` also need a `file:line` inside the repo. In pr mode a change to the suppression file is itself a finding, so a pull request can't quietly hide its own.
 
+### Handoff to an auto-remediation agent
+
+`report.py --plan` writes a remediation plan (the remediation-plan/v1 contract shared by the security skills): every open item with its computed priority, its verdict, and who may make the change.
+
+| Tier | Fields | Today |
+|---|---|---|
+| Auto-safe | `autonomy: agent`, `draft: deterministic`, with the exact edit in `fix` | turning a debug flag off, setting `Secure`/`HttpOnly` on framework session cookies and one-line cookie calls, where the flip can't break legitimate use ([misconfig](cookbook/misconfig.md)) |
+| Draft for review | `autonomy: human`, `draft: agent` | most fixes: an agent may write the patch, a person reviews it |
+| Human only | `autonomy: human`, `draft: none` | rotating a secret left in git history, reviewing a suppression change, investigating planted text |
+
+The edit carries the current line only as a SHA-256, so an applier writes nothing if the file changed. `related` lists the other lines that change together, such as a route's auth check and object lookup. If the triage found text aimed at an AI in the repo, the plan sets `auto_remediate_blocked` and no LLM-drafted change may be made there; the deterministic fixes still may. The plan copies no repo text other than the replacement line.
+
+`mkpatch.py --from-plan` builds the auto-safe patch, and `--verify` checks any patch on a temporary copy of the repo: it applies, Python and JSON still parse, the targeted findings are gone, and nothing new appears. Keep one patch for the auto-safe fixes and one per review-gated change.
+
 ### Fleets
 
 During an attack wave nobody reads fifty reports. Run the deterministic stages across every repo, then `report.py --fleet reports/` ranks them on one board: status, CISA KEV dependencies, P0 count, exposed recon surface, and services with no rate limit. `--format json` or `--format csv` feeds the same ranking to a dashboard, a chat alert or ticket creation.
@@ -150,7 +164,9 @@ python3 scripts/scan.py --repo ~/code/storefront --tools --out reports/scan.json
 python3 scripts/surface.py --repo ~/code/storefront --scan reports/scan.jsonl --format json --out reports/surface.json
 python3 scripts/deps.py --repo ~/code/storefront --offline        # drop --offline to check against OSV.dev and KEV
 python3 scripts/report.py --scan reports/scan.jsonl --surface reports/surface.json --repo ~/code/storefront \
-  --out reports/web-hardening.md
+  --out reports/web-hardening.md --plan reports/web-hardening.plan.json
+python3 scripts/mkpatch.py --repo ~/code/storefront --from-plan reports/web-hardening.plan.json \
+  --out reports/web-hardening.auto.patch --verify          # the auto-safe fixes, checked on a temporary copy
 ```
 
 Without the agent's triage and authorization files, the report ranks every finding as worst case. That's a safe first cut, not a review.
@@ -185,15 +201,15 @@ web-app-hardening/
 │   ├── wah_rules.py              # rules, taint sources and sanitizers
 │   ├── surface.py                # SURFACE: attack-surface map
 │   ├── deps.py                   # lockfiles against OSV.dev and CISA KEV
-│   ├── report.py                 # REPORT: priority, triage merge, SARIF, fleet board
-│   ├── mkpatch.py                # structured edits to a checked .patch file
+│   ├── report.py                 # REPORT: priority, triage merge, SARIF, remediation plan, fleet board
+│   ├── mkpatch.py                # structured edits or the plan's auto-safe fixes to a checked, verified .patch
 │   ├── wah_ci.py                 # diff mode, baselines, suppressions, SARIF
 │   ├── wah_tools.py · tools.py   # companion scanner vetting, running and the tools lock
 │   └── bench.py                  # the benchmark
 ├── bench/
 │   ├── expected.json             # ground truth for the benchmark apps, at pinned commits
 │   └── nextjs_fixture.py         # NextShop, a small Next.js App Router + GraphQL app generated at run time
-└── tests/                        # 149 offline tests
+└── tests/                        # 169 offline tests
 ```
 
 ## Commands

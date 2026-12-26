@@ -115,30 +115,49 @@ def build(repo: str, edits: list[dict]) -> tuple[str, list[str], Path]:
 
 
 def edits_from_plan(repo: str, plan_path: str) -> tuple[list[dict], list[str]]:
-    """Edits for the plan's auto-safe items (autonomy agent, with the skill's deterministic fix). Each line is read
-    from disk and must hash to fix.old_sha256: if the file changed since the scan, the item is skipped."""
+    """Edits for the plan's auto-safe items (autonomy agent, with the skill's deterministic fix). The plan is only a
+    selection: each fix must be one a fresh scan computes now, identically (so a stale or edited plan can't carry a
+    different `new`), and its line must hash to fix.old_sha256. Fixes in one file become one whole-file edit, so
+    neighbouring lines don't collide."""
     import hashlib
     plan = json.loads(Path(plan_path).read_text())
     root = Path(repo).resolve()
-    edits, skipped = [], []
+    fresh = {f["fingerprint"]: f for f in _scan(str(root)) if f.get("autonomy") == "agent" and f.get("fix")}
+    by_file: dict = {}
+    skipped = []
     for it in plan.get("items", []):
         fx = it.get("fix")
         if it.get("autonomy") != "agent" or not fx:
+            continue
+        cur = fresh.get(it.get("fingerprint"))
+        if cur is None or cur["fix"] != fx:
+            skipped.append(f"{fx.get('file')}:{fx.get('line')}: not the fix a fresh scan computes now; rescan and "
+                           "write a new plan")
             continue
         p = (root / fx["file"]).resolve()
         if not p.is_relative_to(root) or not p.is_file():
             skipped.append(f"{fx['file']}: not a file in the repo")
             continue
-        lines = p.read_text(errors="surrogateescape").splitlines()
-        i = int(fx["line"]) - 1
-        cur = lines[i] if 0 <= i < len(lines) else None
-        if cur is None or hashlib.sha256(cur.encode("utf-8", "surrogateescape")).hexdigest() != fx["old_sha256"]:
-            skipped.append(f"{fx['file']}:{fx['line']}: the line changed since the scan; rescan first")
-            continue
-        old = "\n".join(lines[max(0, i - 1):i + 2])  # with neighbours, so it occurs once
-        new = "\n".join(lines[max(0, i - 1):i] + [fx["new"]] + lines[i + 1:i + 2])
-        edits.append({"file": fx["file"], "old": old, "new": new, "why": f"{it['rule']} (deterministic fix)",
-                      "fingerprints": [it["fingerprint"]], "autonomy": "agent", "breaking_change": False})
+        by_file.setdefault(fx["file"], []).append((it, fx))
+    edits = []
+    for rel, items in by_file.items():
+        text = (root / rel).read_text(errors="surrogateescape")
+        lines = text.splitlines(keepends=True)
+        done = []
+        for it, fx in sorted(items, key=lambda x: -int(x[1]["line"])):
+            i = int(fx["line"]) - 1
+            body = lines[i].rstrip("\r\n") if 0 <= i < len(lines) else None
+            if body is None or hashlib.sha256(body.encode("utf-8", "surrogateescape")).hexdigest() != \
+                    fx["old_sha256"]:
+                skipped.append(f"{rel}:{fx['line']}: the line changed since the scan; rescan first")
+                continue
+            lines[i] = fx["new"] + lines[i][len(body):]
+            done.append(it)
+        if done:
+            edits.append({"file": rel, "old": text, "new": "".join(lines),
+                          "why": ", ".join(sorted({i["rule"] for i in done})) + " (deterministic fixes)",
+                          "fingerprints": [i["fingerprint"] for i in done], "autonomy": "agent",
+                          "breaking_change": False})
     return edits, skipped
 
 
@@ -184,7 +203,9 @@ def verify(repo: str, patch: Path, top: Path, edits: list[dict]) -> dict:
     root = Path(repo).resolve()
     sub = os.path.relpath(root, top)
     targets = sorted({fp for e in edits for fp in e.get("fingerprints") or []})
-    res = {"patch": str(patch), "targets": targets, "checks": {}, "ok": False}
+    import hashlib
+    res = {"skill": "llm-app-hardening", "patch": str(patch), "patch_sha256": hashlib.sha256(Path(patch).read_bytes()).hexdigest(),
+           "targets": targets, "checks": {}, "ok": False}
     before = _scan(str(root))
     with tempfile.TemporaryDirectory(prefix="lah-verify-") as tmp:
         copy = Path(tmp) / "repo"

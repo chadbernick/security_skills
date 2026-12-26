@@ -34,10 +34,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ch_fix as FX  # noqa: E402
 import ch_rules as R  # noqa: E402
 import ch_yaml as Y  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next",
              "bin", "obj", ".tox", "reports", "runs", "logs", ".terraform", ".cache"} | TEST_DIRS
@@ -245,7 +246,12 @@ def check(inv: Inventory) -> list[dict]:
     out += R.check_network_policies(inv.k8s)
     for f in out:
         f["fingerprint"] = fingerprint(f["rule"], f["file"], f.pop("_key", ""))
-    return number_repeats(out)
+    out = number_repeats(out)
+    # remediation handoff: autonomy, draft, change class, the exact edit where the skill has one (ch_fix.py)
+    ctx = FX.Context(inv, out)
+    for f in out:
+        f.update(FX.remediation(ctx, f))
+    return out
 
 
 def scan(targets, only=None) -> tuple[list[dict], int, list[Inventory]]:

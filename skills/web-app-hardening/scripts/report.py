@@ -15,7 +15,14 @@ anything else is rejected and listed, and the finding keeps its untriaged (worst
 
 Usage
   report.py --scan S.jsonl [--triage T.jsonl] [--authz A.jsonl] [--surface surface.json] --repo DIR
-            [--out report.md] [--sarif report.sarif] [--fail-on P0|P1]
+            [--out report.md] [--sarif report.sarif] [--plan remediation-plan.json] [--fail-on P0|P1]
+
+--plan writes the machine-readable work order for a person or an auto-remediation tool (remediation-plan/v1):
+every open item with its computed priority and exposure, verdict, autonomy (agent / human), who can draft the fix
+(deterministic / agent / none), change class, the skill's exact edit where it has one, the locations that change
+together, and each triage chain with the step that breaks it first. If the triage recorded text aimed at an AI in
+the repo (a prompt-injection record), auto_remediate_blocked is true and no LLM-drafted change may be made;
+deterministic fixes still may. No repo prose is copied into the plan.
 """
 from __future__ import annotations
 
@@ -29,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan as S  # noqa: E402
 import wah_ci  # noqa: E402
+import wah_rules as WR  # noqa: E402
 
 VERDICTS = ("confirmed", "likely", "false_positive", "mitigated")
 EXPOSURES = ("pre_auth_external", "auth_external", "internal", "non_runtime")
@@ -175,11 +183,19 @@ def authz_items(rows: list[dict], repo: Path | None) -> tuple[list[dict], list[s
             rejected.append(f"{r.get('method')} {r.get('path')}: {why}")
             continue
         exposure = "pre_auth_external" if r.get("auth") == "no" else "auth_external"
+        related = [{"role": role, "where": f"{f}:{ln}"} for k, role in AUTHZ_ROLES.items()
+                   for f, ln in wah_ci.evidence_refs(r.get(k))]
         items.append({"rule": f"authz:{v}", "severity": sev, "where": r.get("where"), "route": f"{r.get('method')} "
                       f"{r.get('path')}", "priority": PRIORITY[sev][EXPOSURES.index(exposure)], "note": r.get("note"),
                       "cookbook": AUTHZ_COOKBOOK[v], "exposure": exposure,
-                      "at": wah_ci.evidence_refs(ev)[0]})
+                      "at": wah_ci.evidence_refs(ev)[0], "related": related})
     return items, rejected, unknown
+
+
+# the authorization row's evidence fields, as the places a route's fix touches together
+AUTHZ_ROLES = {"where": "route", "auth_evidence": "auth check", "ownership_evidence": "object lookup",
+               "tenant_scope_evidence": "tenant scope", "function_level_evidence": "role check",
+               "binding_evidence": "body binding", "concurrency_evidence": "check-then-write"}
 
 
 def authz_to_finding(x: dict) -> dict:
@@ -189,7 +205,108 @@ def authz_to_finding(x: dict) -> dict:
     msg = f"{x['route']}: {AUTHZ_META[v][3]}" + (f". {x['note']}" if x.get("note") else "")
     return {"rule": x["rule"], "severity": x["severity"], "file": f, "line": ln, "message": msg, "tag": "[agent]",
             "fingerprint": S.fingerprint(x["rule"], f, x["route"]), "exposure_hint": x["exposure"],
-            "priority": x["priority"]}
+            "priority": x["priority"], "exposure": x["exposure"], "verdict": "confirmed", "autonomy": "human",
+            "draft": "agent", "change_class": "local"}
+
+
+PLAN_SCHEMA = "security-skills/remediation-plan/v1"
+# This skill's signals of text aimed at an AI in the repo. SCAN has no rule for planted instructions or hidden
+# characters; the agent records them during triage as {"kind": "prompt-injection"} lines (injection_items).
+GATE_RULES = {INJECTION_RULE["id"]}
+AUTONOMY_RANK = {("agent", "deterministic"): 0, ("human", "deterministic"): 1, ("human", "agent"): 2,
+                 ("human", "none"): 3}
+ORDER = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+# cookbooks with a test template in cookbook/regression-tests.md (ownership, tenant, binding, injection payloads)
+REGRESSION_COOKBOOKS = {"access-control", "mass-assignment", "race-conditions", "sql-injection", "command-injection",
+                        "ssti", "xss", "path-traversal", "ssrf", "xxe", "deserialization", "graphql"}
+
+
+def _refs(evidence) -> list[str]:
+    """Only the file:line references of a triage record's evidence: its prose can quote the repo."""
+    return [f"{f}:{ln}" for f, ln in wah_ci.evidence_refs(evidence)]
+
+
+def remediation_plan(findings, injections, authz, repo) -> dict:
+    """The remediation-plan/v1 document (SKILL.md, Output contract)."""
+    import datetime as dt
+    open_ = [f for f in findings if priority(f) is not None]
+    gate = sorted({x["where"] for x in injections} |
+                  {f"{f['file']}:{f['line']}" for f in open_ if f["rule"] in GATE_RULES})
+    items = []
+    for f in open_:
+        t = f.get("triage") or {}
+        meta = WR.fix_meta(f["rule"])
+        it = {k: f.get(k) for k in ("fingerprint", "rule", "severity", "file", "line", "tool", "cookbook",
+                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related")}
+        it.update(priority=priority(f), exposure=t.get("exposure") or assumed_exposure(f),
+                  verdict=t.get("verdict") or "untriaged", evidence=_refs(t.get("evidence")) or None, chain_ids=[])
+        # findings from an older scan carry no remediation keys: fall back to the rule's metadata, never to agent
+        it["autonomy"] = "agent" if it["autonomy"] == "agent" and it.get("fix") else "human"
+        it["autonomy_reason"] = it["autonomy_reason"] or meta["why"]
+        it["draft"] = it["draft"] or ("agent" if meta["draft"] == "deterministic" else meta["draft"])
+        it["change_class"] = it["change_class"] or meta["change_class"]
+        it["draft_allowed"] = not (gate and it["draft"] == "agent")
+        if f["cookbook"] in REGRESSION_COOKBOOKS:
+            it["regression_test"] = "cookbook/regression-tests.md"
+        items.append({k: v for k, v in it.items() if v is not None})
+    for x in injections:
+        items.append({"fingerprint": S.fingerprint(x["rule"], x["file"], x["excerpt"]), "rule": x["rule"],
+                      "severity": "high", "priority": x["priority"], "file": x["file"], "line": x["line"],
+                      "exposure": "pre_auth_external", "verdict": "confirmed", "autonomy": "human", "draft": "none",
+                      "change_class": "local", "cookbook": "triage", "chain_ids": [], "draft_allowed": False,
+                      "autonomy_reason": WR.fix_meta(x["rule"])["why"]})
+    for x in authz:
+        a = authz_to_finding(x)
+        here = f"{a['file']}:{a['line']}"
+        rel, seen = [], {here}
+        for r in x.get("related") or []:
+            if r["where"] not in seen:
+                seen.add(r["where"])
+                rel.append(r)
+        it = {"fingerprint": a["fingerprint"], "rule": x["rule"], "severity": x["severity"], "priority": x["priority"],
+              "file": a["file"], "line": a["line"], "exposure": x["exposure"], "verdict": "confirmed",
+              "evidence": sorted(seen), "autonomy": "human", "autonomy_reason": WR.HUMAN, "draft": "agent",
+              "change_class": "local", "cookbook": x["cookbook"], "chain_ids": [], "draft_allowed": not gate,
+              "regression_test": "cookbook/regression-tests.md"}
+        if rel:
+            it["related"] = rel
+        items.append(it)
+    by_fp = {i["fingerprint"]: i for i in items}
+    chains, seen_chains = [], set()
+    for f in open_:
+        steps = []
+        for fp in [f["fingerprint"]] + list((f.get("triage") or {}).get("chain") or []):
+            if isinstance(fp, str) and fp in by_fp and fp not in steps:
+                steps.append(fp)
+        key = tuple(sorted(steps))
+        if len(steps) < 2 or key in seen_chains:
+            continue
+        seen_chains.add(key)
+        cid = S.fingerprint("chain", "", "|".join(key))
+        for fp in steps:
+            by_fp[fp]["chain_ids"].append(cid)
+        first = min(steps, key=lambda fp: (AUTONOMY_RANK.get((by_fp[fp]["autonomy"], by_fp[fp]["draft"]), 4),
+                                           0 if by_fp[fp]["change_class"] == "local" else 1))
+        i = by_fp[first]
+        why = {0: "an auto-safe fix", 1: "the skill computes the exact edit", 2: "a local change an agent can "
+               "draft for review"}.get(AUTONOMY_RANK.get((i["autonomy"], i["draft"]), 4), "the first step")
+        top = min((by_fp[fp] for fp in steps), key=lambda i: ORDER.get(i["priority"], 9))
+        chains.append({"chain_id": cid, "agent": None, "blast_radius": None, "source": "triage",
+                       "priority": top["priority"], "exposure": top["exposure"], "steps": steps,
+                       "break_first": first, "break_first_why": f"{why} ({i['rule']}); the findings combine, so "
+                       "closing any step breaks the chain, and each step still needs its own fix"})
+    items.sort(key=lambda i: (ORDER.get(i["priority"], 9), i["file"], i["line"]))
+    return {"schema": PLAN_SCHEMA, "skill": "web-app-hardening", "version": S.VERSION,
+            "repo": str(repo) if repo else None,
+            "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "auto_remediate_blocked": bool(gate),
+            "blocked_reason": (f"text aimed at an AI is in the repo ({', '.join(gate[:5])}"
+                               f"{' …' if len(gate) > 5 else ''}); an LLM agent working here is its target. Only "
+                               "deterministic fixes may run; route the rest to a person") if gate else None,
+            "untrusted_fields": ["items[].fix.new (derived from the repo line it replaces)"],
+            "counts": {"items": len(items), "auto_safe": sum(1 for i in items if i["autonomy"] == "agent"),
+                       "deterministic": sum(1 for i in items if i.get("fix")), "chains": len(chains)},
+            "items": items, "chains": chains}
 
 
 def root_causes(findings: list[dict]) -> list[tuple[str, list[dict]]]:
@@ -372,6 +489,7 @@ def main(argv=None):
     ap.add_argument("--repo")
     ap.add_argument("--out")
     ap.add_argument("--sarif")
+    ap.add_argument("--plan", help="write the remediation plan (remediation-plan/v1 JSON) here")
     ap.add_argument("--fail-on", choices=["P0", "P1"], help="exit 2 if any P0 (or P0/P1) remains")
     ap.add_argument("--note", help="a line for the top of the report, e.g. what the review budget left out")
     a = ap.parse_args(argv)
@@ -420,6 +538,18 @@ def main(argv=None):
         print(f"wrote {a.out}", file=sys.stderr)
     else:
         sys.stdout.write(text)
+    for f in findings:  # the computed values, for SARIF and pipelines
+        t = f.get("triage") or {}
+        f["priority"] = priority(f)
+        f["exposure"] = t.get("exposure") or assumed_exposure(f)
+        f["verdict"] = t.get("verdict") or "untriaged"
+    if a.plan:
+        doc = remediation_plan(findings, injections, authz, repo)
+        Path(a.plan).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.plan).write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+        print(f"wrote {a.plan}: {doc['counts']['items']} item(s), {doc['counts']['auto_safe']} auto-safe"
+              + (" — auto-remediation BLOCKED: text aimed at an AI is in the repo" if doc["auto_remediate_blocked"]
+                 else ""), file=sys.stderr)
     if a.sarif:
         keep = []
         for f in findings:
@@ -438,7 +568,9 @@ def main(argv=None):
         meta.append(INJECTION_RULE)
         keep += [{"rule": x["rule"], "severity": "high", "file": x["file"], "line": x["line"], "tag": "[agent]",
                   "message": f"{INJECTION_RULE['message']}: \"{x['excerpt']}\"",
-                  "fingerprint": S.fingerprint(x["rule"], x["file"], x["excerpt"]), "exposure_hint": ""}
+                  "fingerprint": S.fingerprint(x["rule"], x["file"], x["excerpt"]), "exposure_hint": "",
+                  "priority": x["priority"], "exposure": "pre_auth_external", "verdict": "confirmed",
+                  "autonomy": "human", "draft": "none", "change_class": "local"}
                  for x in injections]
         Path(a.sarif).parent.mkdir(parents=True, exist_ok=True)
         Path(a.sarif).write_text(wah_ci.to_sarif(keep, meta, S.VERSION))

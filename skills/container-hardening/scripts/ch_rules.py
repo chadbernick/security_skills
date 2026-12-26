@@ -184,6 +184,120 @@ def cap_name(c) -> str:
     return c[4:] if c.startswith("CAP_") else c
 
 
+# ============================================================ remediation handoff (rule metadata)
+# The remediation-plan/v1 contract shared by the security skills (SKILL.md "Output contract").
+# autonomy: agent = an automated tool may apply the fix under CI with no person reviewing the change; human = a
+#   person reviews it. agent only where ch_fix.py has a deterministic fixer, and only on the instances it handles.
+# draft: deterministic = the skill computes the exact edit; agent = an LLM agent may draft a patch for review;
+#   none = nothing an agent should write in the repo (rotate a key, change infrastructure, a value only the
+#   registry knows, investigate).
+# change_class: local, key, remote, dependency, architecture (combined with +), as in the cookbooks.
+HUMAN = "a person reviews the change: it can alter what the workload is able to do, or behavior it depends on"
+NNP_WHY = ("no-new-privileges only stops a process gaining privileges through setuid binaries or file "
+           "capabilities at exec; a workload that doesn't run sudo or su inside the container behaves the same, "
+           "and a rescan proves the setting is there")
+FIX = {
+    "no-new-privileges-missing": ("agent", "deterministic", "local", NNP_WHY),
+    "allow-privilege-escalation": ("agent", "deterministic", "local", "allowPrivilegeEscalation: false is "
+                                   "Kubernetes' no-new-privileges: " + NNP_WHY),
+    "cap-drop-missing": ("agent", "deterministic", "local", "cap_drop: [ALL] on a Compose service with no cap_add "
+                         "removes capabilities most services never use; one that needs a default capability "
+                         "(CHOWN, SETUID) fails at start, which CI's compose up catches"),
+    "privileged": ("human", "agent", "local", "removing privileged changes what the workload can do on the host; a "
+                   "person confirms the one device or capability it really needs"),
+    "runtime-socket-mount": ("human", "agent", "local", "the workload may depend on the socket (a CI runner, a "
+                             "monitoring agent); a person picks the replacement (a narrow API proxy)"),
+    "sensitive-host-mount": ("human", "agent", "local", "the workload may read or write that host path; a person "
+                             "picks the replacement (a volume, a narrower read-only path)"),
+    "host-path-mount": ("human", "agent", "local", "the workload may depend on node files; a person picks an "
+                        "emptyDir, PVC or CSI volume"),
+    "host-device": ("human", "agent", "local", "the workload may need the device; a person confirms which"),
+    "host-network": ("human", "agent", "local", "leaving the host network changes how the service is reached and "
+                     "what it reaches; ports have to be published instead"),
+    "host-pid": ("human", "agent", "local", HUMAN),
+    "host-ipc": ("human", "agent", "local", HUMAN),
+    "host-uts": ("human", "agent", "local", HUMAN),
+    "host-cgroup": ("human", "agent", "local", HUMAN),
+    "host-userns": ("human", "agent", "local", HUMAN),
+    "ipc-shareable": ("human", "agent", "local", "other containers may join this IPC namespace on purpose"),
+    "proc-unmasked": ("human", "agent", "local", HUMAN),
+    "dangerous-capability": ("human", "agent", "local", "the workload may use the capability; a person confirms "
+                             "which single one it needs"),
+    "security-profile-disabled": ("human", "agent", "local", "the profile was turned off on purpose; a person "
+                                  "checks which syscall or path the workload needs (a Localhost profile)"),
+    "seccomp-missing": ("human", "agent", "local", "RuntimeDefault blocks syscalls some workloads use (unshare, "
+                        "keyctl); a person checks it starts"),
+    "runs-as-root": ("human", "agent", "local", "a non-root uid needs every path the app writes owned by it, and "
+                     "ports below 1024 moved; MKPATCH --suggest writes a starting edit for review"),
+    "run-as-non-root-missing": ("human", "agent", "local", "the image may run as root; runAsNonRoot then stops it "
+                                "starting"),
+    "sudo-or-sshd-installed": ("human", "agent", "local", "something in the image may call sudo or ssh"),
+    "writable-rootfs": ("human", "agent", "local", "a read-only root needs a tmpfs or volume for every path the "
+                        "app writes; a person lists them"),
+    "world-writable": ("human", "agent", "local", HUMAN),
+    "setuid-added": ("human", "agent", "local", "the binary may need the bit to work"),
+    "secret-in-image": ("human", "agent", "local+key", "the secret must be rotated by its owner; it is in every "
+                        "pushed image layer"),
+    "secret-build-arg": ("human", "agent", "local+key", "the secret must be rotated; moving it to a build secret "
+                         "changes the build command"),
+    "secret-file-in-image": ("human", "agent", "local+key", "the file's credentials must be rotated; it is in every "
+                             "pushed image layer"),
+    "secret-in-env": ("human", "agent", "local+key", "the secret must be rotated by its owner; moving it to a secret "
+                      "store changes deployment"),
+    "env-file-committed": ("human", "agent", "local+key", "every value in the file must be rotated, and it has to "
+                           "leave git history"),
+    "secret-manifest-committed": ("human", "agent", "local+key", "the values must be rotated, and the Secret has to "
+                                  "come from a secret manager or sealed secret"),
+    "secret-in-configmap": ("human", "agent", "local+key", "the value must be rotated and moved to a Secret"),
+    "dockerignore-missing": ("human", "agent", "local+key", "excluding files can break a build that needs them, and "
+                             "anything already in the context must be rotated; MKPATCH --suggest writes a starting "
+                             ".dockerignore"),
+    "dockerignore-incomplete": ("human", "agent", "local+key", "excluding files can break a build that needs them, "
+                                "and anything already in the context must be rotated"),
+    "image-unpinned": ("human", "none", "local", "the digest has to come from the registry, which this skill never "
+                       "contacts, and no agent should guess one; a person (or a tool that pulls the image) pins it"),
+    "add-remote-url": ("human", "agent", "local", "the checksum has to be checked against the publisher's"),
+    "add-local-archive": ("human", "agent", "local", HUMAN),
+    "pipe-to-shell": ("human", "agent", "local", "the installer's checksum has to be checked against the "
+                      "publisher's"),
+    "port-exposed-all-interfaces": ("human", "agent", "local", "binding to 127.0.0.1 cuts off any other host that "
+                                    "connects today; MKPATCH --suggest writes a starting edit"),
+    "host-port": ("human", "agent", "local", "clients may reach the node port directly"),
+    "nodeport-service": ("human", "agent", "local", "clients may reach the node port directly"),
+    "networkpolicy-missing": ("human", "agent", "local", "a default-deny policy needs every real traffic flow "
+                              "allowed first; a person lists them"),
+    "egress-unrestricted": ("human", "agent", "local", "an egress allow list needs every real destination"),
+    "egress-allows-metadata": ("human", "agent", "local", "the workload may use the metadata endpoint on purpose"),
+    "resource-limits-missing": ("human", "agent", "local", "the right limit depends on the workload's real usage"),
+    "cloud-identity": ("human", "none", "remote", "the role and its policy live in the cloud account, not the repo"),
+    "sa-token-automount": ("human", "agent", "local", "an app that calls the Kubernetes API breaks without the "
+                           "token; MKPATCH --suggest writes a starting edit"),
+    "rbac-wildcard": ("human", "agent", "local+remote", HUMAN + "; live bindings and tokens are cluster state"),
+    "rbac-secrets-read": ("human", "agent", "local+remote", HUMAN + "; live bindings and tokens are cluster state"),
+    "rbac-privilege-escalation": ("human", "agent", "local+remote", HUMAN + "; live bindings and tokens are "
+                                  "cluster state"),
+    "rbac-cluster-admin-binding": ("human", "agent", "local+remote", HUMAN + "; live bindings and tokens are "
+                                   "cluster state"),
+    "rbac-anonymous-binding": ("human", "agent", "local+remote", HUMAN + "; the API server's anonymous auth is "
+                               "cluster configuration"),
+    "parse-error": ("human", "none", "local", "fix the file so it can be checked"),
+    "suppression-file-changed": ("human", "none", "local", "a person checks the pull request isn't hiding its own "
+                                 "findings"),
+}
+
+
+def fix_meta(rule: str) -> dict:
+    a, d, c, why = FIX.get(rule, ("human", "agent", "local", HUMAN))
+    return {"autonomy": a, "draft": d, "change_class": c, "why": why}
+
+
+def hidden_chars(s: str) -> bool:
+    """Characters a reader can't see (bidi controls, zero-width, Unicode Tags, other format/control characters).
+    Tab and newline are allowed: a multi-line fix joins its lines with \\n."""
+    import unicodedata
+    return any(unicodedata.category(c) in ("Cf", "Cc", "Co", "Cs", "Zl", "Zp") and c not in "\t\n" for c in s)
+
+
 # ============================================================ findings
 
 class Finding(dict):

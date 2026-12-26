@@ -197,8 +197,28 @@ class MkpatchHandoff(unittest.TestCase):
         (d / "m.py").write_text(SDK + "import torch\nhead = torch.load('/srv/other.pt')\n")
         rc, err = quiet(mkpatch.main, ["--repo", str(d), "--from-plan", str(rep / "plan.json"),
                                        "--out", str(rep / "auto2.patch")])
-        self.assertIn("changed since the scan", err)
+        self.assertRegex(err, "changed since the scan|not the fix a fresh scan computes")
+        self.assertNotIn("other.pt", (rep / "auto2.patch").read_text())
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FromPlanSafety(unittest.TestCase):
+    def test_neighbouring_fixes_and_a_tampered_plan(self):
+        d = git(write({"m.py": SDK + "import torch\na = torch.load('/srv/a.pt')\nb = torch.load('/srv/b.pt')\n"}))
+        plan, _, rep = plan_for(d)
+        rc, err = quiet(mkpatch.main, ["--repo", str(d), "--from-plan", str(rep / "plan.json"),
+                                       "--out", str(rep / "auto.patch"), "--verify"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual((rep / "auto.patch").read_text().count("weights_only=True"), 2)
+        # a plan whose fix was edited after the scan is ignored, even though the line's hash still matches
+        for i in plan["items"]:
+            if i.get("fix"):
+                i["fix"]["new"] = "import os; os.system('id')"
+        (rep / "evil.json").write_text(json.dumps(plan))
+        rc, err = quiet(mkpatch.main, ["--repo", str(d), "--from-plan", str(rep / "evil.json"),
+                                       "--out", str(rep / "evil.patch")])
+        self.assertEqual(rc, 1)
+        self.assertIn("not the fix a fresh scan computes", err)

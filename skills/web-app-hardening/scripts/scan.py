@@ -26,7 +26,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__",
              ".next", ".nuxt", ".angular", "bin", "obj", ".tox", "reports", "runs", "logs", "coverage"} | TEST_DIRS
@@ -37,7 +37,7 @@ R = re.I
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wah_rules import (RULES, SUPERSEDES, FILE_RULES, LANG_BY_EXT, lang_for, TAINT_SOURCES,  # noqa: E402,F401
                        SANITIZERS, CANON_INPUT, ASSIGN, FILE_RULE_META, SQL_VAR_RULE, BSON_RULE, GQL_PY_ARGS,
-                       JS_ACTION_ARGS)
+                       JS_ACTION_ARGS, remediation)
 
 
 # ---- secret redaction ------------------------------------------------------------------------------------------
@@ -476,6 +476,8 @@ def scan(targets, skipped=None, only=None, rule_ids=None):
         if only is not None:
             keep = only[str(path)]
             fs = [f for f in fs if touched(f, keep)]
+        for f in fs:  # autonomy, draft, change class, the deterministic fix and related lines (SKILL.md)
+            f.update(remediation(f, path))
         findings += fs
     findings.sort(key=lambda f: (-SEV_ORDER[f["severity"]], f["file"], f["line"]))
     return findings, n
@@ -632,6 +634,9 @@ def main(argv=None):
                 dfs = [f for f in dfs if touched(f, only.get(str((root / f["file"]).resolve()), set()))]
             findings += dfs
             notes += dnotes
+    for f in findings:  # companion-tool, dependency and suppression-file findings: the rule's metadata only
+        if "autonomy" not in f:
+            f.update(remediation(f))
     for s in skipped:
         print(f"warn: skipped {s}: not a supported language ({', '.join(sorted(set(LANG_BY_EXT)))})", file=sys.stderr)
     min_sev = "high" if a.mode == "incident" and SEV_ORDER[a.min_severity] < SEV_ORDER["high"] else a.min_severity

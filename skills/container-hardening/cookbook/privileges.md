@@ -1,6 +1,6 @@
 # privileges (privileged, host namespaces, capabilities, no-new-privileges, security profiles)
 
-As of: 2026-12-24. These settings decide how far a container is isolated from its host. Ordered by impact. CIS IDs: Docker Benchmark v1.3.1 numbering, Kubernetes Benchmark v1.10.
+As of: 2026-12-26. These settings decide how far a container is isolated from its host. Ordered by impact. CIS IDs: Docker Benchmark v1.3.1 numbering, Kubernetes Benchmark v1.10.
 
 ## privileged (critical; CIS-Docker-5.4, CIS-K8s-5.2.2)
 `privileged: true` gives every capability and every host device, and turns off seccomp, AppArmor and the masked /proc paths. Root in the container is root on the host. Mounting the host disk from `/dev` or loading a kernel module takes seconds.
@@ -32,6 +32,8 @@ x-hardening: &hardening
 services:
   app: { <<: *hardening, image: app:1.2.3@sha256:..., user: "10001" }
 ```
+
+Auto-safe fixes (the scan's `fix`, `MKPATCH --from-plan`): `security_opt: ["no-new-privileges:true"]` and `cap_drop: [ALL]` written into each block-style Compose service, and `allowPrivilegeEscalation: false` into each block-style Kubernetes container. no-new-privileges and allowPrivilegeEscalation only stop a process gaining privileges through a setuid binary or file capabilities at exec, so a workload that doesn't run sudo or su inside the container behaves the same. `cap_drop: [ALL]` is different: a service whose entrypoint uses a default capability (it chowns its data directory and switches user, as the official postgres image does, or binds port 80 as root) stops starting. So the fixer adds it only to services that run as a non-root user (a non-root `user:`, or the non-root `USER` of an image the service builds), where the default capabilities do nothing. The fixer leaves these to a person: a service that may run as root (add `cap_add` for what it needs, then `cap_drop: [ALL]`), a service with `cap_add` (`cap_drop: [ALL]` would turn its list into the complete set), one that runs privileged, in a host namespace or with the runtime socket, a key that comes from a shared anchor, an explicit `no-new-privileges:false` or `allowPrivilegeEscalation: true`, an image that installs sudo or adds a setuid bit, a container that adds `SYS_ADMIN` (Kubernetes rejects it with `allowPrivilegeEscalation: false`), flow style, and `capabilities.drop: [ALL]` in Kubernetes, where manifests are rarely deployed in CI.
 
 Kubernetes: the restricted Pod Security Standard for every container (see cookbook/kubernetes.md):
 ```yaml

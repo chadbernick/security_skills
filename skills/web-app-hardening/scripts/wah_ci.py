@@ -252,7 +252,11 @@ def to_sarif(findings: list[dict], rules_meta: list[dict], version: str) -> str:
                "locations": [{"physicalLocation": {"artifactLocation": {"uri": f["file"].replace("\\", "/")},
                                                    "region": {"startLine": int(f["line"])}}}],
                "partialFingerprints": {"webAppHardening/v1": f["fingerprint"]},
-               "properties": {"tag": f.get("tag"), "exposureHint": f.get("exposure_hint")}}
+               "properties": {k: v for k, v in {
+                   "tag": f.get("tag"), "exposureHint": f.get("exposure_hint"),
+                   "priority": f.get("priority"), "exposure": f.get("exposure"), "verdict": f.get("verdict"),
+                   "autonomy": f.get("autonomy"), "draft": f.get("draft"),
+                   "changeClass": f.get("change_class")}.items() if v is not None or k in ("tag", "exposureHint")}}
         if f.get("suppressed"):
             s = f["suppressed"]
             res["suppressions"] = [{"kind": "external", "status": "accepted",

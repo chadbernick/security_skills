@@ -305,6 +305,18 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
   .js .never line,.js .ebars .fill{transform:none}
   .pulse-dot{display:none}
 }
+/* remediation handoff section (same tokens as the template) */
+#handoff code{white-space:nowrap;overflow-wrap:normal;word-break:normal}
+#handoff code.wr{white-space:normal;overflow-wrap:anywhere}
+.hand{display:grid;gap:22px}
+.hand .lane{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.hand .ln{grid-column:1/-1;font:650 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--c,var(--muted))}
+.hand .st{position:relative;background:var(--plane);border:1px solid var(--line);border-top:4px solid var(--c,var(--gray));border-radius:12px;padding:12px 14px 14px;font-size:calc(var(--fs) * 0.7451);color:var(--ink-2);line-height:1.5;min-width:0}
+.hand .st .by{display:block;font:650 calc(var(--fs) * 0.6275)/1.2 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.hand .st b{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.8235);line-height:1.35;margin:6px 0 4px}
+.hand .st:not(:last-child)::after{content:"";position:absolute;right:-12px;top:50%;transform:translateY(-50%);border:6px solid transparent;border-left:8px solid var(--axis);border-right:0}
+@media(max-width:1020px){.hand .lane{grid-template-columns:repeat(2,minmax(0,1fr))}.hand .st::after{display:none}}
+@media(max-width:640px){.hand .lane{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
@@ -333,13 +345,14 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
   <a href="#sim">Priority</a>
   <a href="#trust">Untrusted repo</a>
   <a href="#ci">CI and fleet</a>
+  <a href="#handoff">Fix handoff</a>
   <a href="#start">Get started</a>
 </nav>
 
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">Container hardening skill · v0.6.0</p>
+    <p class="kicker">Container hardening skill · v0.7.0</p>
     <h1 id="hero-title" data-text="A shell in one container is a playbook, not a finish line. Read its answers first.">A shell in one container is a playbook, not a finish line. Read its answers first.</h1>
     <p class="lead one">An automated attacker that lands code execution in a container runs the same steps every time, in seconds: <code>id</code>, read the service account token, <code>curl 169.254.169.254</code>, look for <code>docker.sock</code> and host mounts, then <code>kubectl auth can-i --list</code>. Each answer is a setting in a Dockerfile, a Compose file or a manifest. This skill finds those settings, <span class="kw-g">joins them into chains</span> from exposure to blast radius, and writes a <span class="kw-g">ranked fix plan</span> with containment steps and a checked patch file.</p>
     <figure class="fig reveal">
@@ -639,7 +652,63 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
   </div>
 </section>
 
-<!-- 7. GET STARTED -->
+<!-- 7. FIX HANDOFF -->
+<section class="sec" id="handoff" data-sec>
+  <div class="wrap">
+    <p class="kicker reveal">Remediation handoff</p>
+    <h2 class="reveal">Handing fixes to an auto-remediation agent.</h2>
+    <p class="lead reveal one"><code>report.py --plan</code> writes a remediation plan: one item per open finding, with its computed priority, exposure and verdict, and the places that change together (a Compose <code>user:</code> and the Dockerfile <code>USER</code> it overrides). Escape chains name the step that breaks them first. The skill still applies nothing. Each item carries <span class="kw-w">three labels that say who may make the change</span>, set per instance rather than per rule.</p>
+    <ul class="pts reveal">
+      <li><b>autonomy:</b> <code>agent</code> means an automated tool may apply the fix under CI. <code>human</code> means a person reviews it.</li>
+      <li><b>draft:</b> <code>deterministic</code> means the skill computes the edit. <code>agent</code> means an LLM agent may draft it for review. <code>none</code> means there is nothing to draft in the repo.</li>
+      <li><b>change class:</b> <code>local</code>, <code>key</code>, <code>remote</code>, <code>dependency</code> or <code>architecture</code>, joined with <code>+</code>.</li>
+    </ul>
+    <div class="cards c3 reveal">
+      <div class="card" style="--i:0"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>agent · deterministic</span><b class="t">Auto-safe</b><p>The skill computes the edit, checks the file parses to the original plus that one setting, and rescans it. An auto-remediation tool may apply it under CI.</p></div>
+      <div class="card warn" style="--i:1"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>A non-root <code>USER</code>, the restricted securityContext, RBAC, a NetworkPolicy, removing a privileged mount. An LLM agent may write the patch. A person reviews it and says yes.</p></div>
+      <div class="card crit" style="--i:2"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Nothing to write in the repo: an image digest only the registry knows, a cloud role, a key to rotate, a suppression change to check.</p></div>
+    </div>
+
+    <div class="sub">
+      <span class="num reveal">7.1</span>
+      <h3 class="reveal">Three fixes are auto-safe, on block-style YAML only.</h3>
+      <p class="reveal one">Each needs YAML the fixer can prove it edits correctly: no flow style, no anchor on the line, no key from an anchor other services share. Every other instance is <code>human</code>.</p>
+      <div class="cards reveal">
+        <div class="card" style="--i:0"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>Compose</span><b class="t">Turn on no-new-privileges</b><p>Adds <code class="wr">security_opt: ["no-new-privileges:true"]</code> under the service line.</p><p class="ans">Left for a person: an explicit <code>no-new-privileges:false</code>, or a service that runs privileged, in a host namespace or with the runtime socket.</p></div>
+        <div class="card" style="--i:1"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>Compose</span><b class="t">Drop every capability</b><p>Adds <code>cap_drop: [ALL]</code>, only when the service runs as a non-root user (its <code>user:</code>, or the non-root <code>USER</code> of an image it builds) and has no <code>cap_add</code>.</p><p class="ans">Left for a person: a root or unknown user, <code>cap_add</code>, an image that installs sudo or adds a setuid bit. A root entrypoint like postgres needs default capabilities to chown its data and switch user.</p></div>
+        <div class="card" style="--i:2"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>Kubernetes</span><b class="t">Block privilege escalation</b><p>Adds <code>allowPrivilegeEscalation: false</code> to a block-style container's securityContext.</p><p class="ans">Left for a person: an explicit <code>true</code>, a container that adds <code>SYS_ADMIN</code>, a Windows pod.</p></div>
+        <div class="card" style="--i:3"><span class="badge"><svg class="ico"><use href="#i-info"/></svg>everything else</span><b class="t">A person reviews it</b><p>Every other rule. <code>cap-drop-missing</code> in Kubernetes and <code>image-unpinned</code> are always <code>human</code>.</p><p class="ans">Even an auto-safe <code>cap_drop: [ALL]</code> can stop a service that needs a default capability. CI's <code>compose up</code> shows it.</p></div>
+      </div>
+      <ul class="pts reveal">
+        <li><b>The edit carries a hash, never the line.</b> <code>fix</code> is <code>{file, line, old_sha256, new}</code>: the SHA-256 of the line it replaces, plus the replacement. The old line isn't copied because it is repo text, and the plan is read by agents. A fix that adds a key keeps the old line as the first line of <code>new</code> and puts the key under it. An applier hashes the line on disk and writes nothing if it differs.</li>
+        <li><b>The gate.</b> The scanner has no rule for planted instructions, so the triage does: a <code>{"kind": "prompt-injection"}</code> record (or a <code>prompt-injection-in-repo</code> finding) sets <code>auto_remediate_blocked</code>. Every <code>draft: agent</code> item then gets <code>draft_allowed: false</code>, and no LLM drafts a change. Deterministic fixes still may run, since no model wrote them.</li>
+        <li><b><code>mkpatch.py --verify</code></b> applies a patch to a temporary copy, never the repo, and never builds, pulls or runs anything. It checks that the patch applies, files still parse, every target finding is closed and nothing new appears. Trading <code>privileged: true</code> for <code>cap_add: [SYS_ADMIN]</code> closes <code>privileged</code> and opens <code>dangerous-capability</code>, so it fails. It also says which escape chains the patch breaks.</li>
+        <li><b>The verdict names its bytes.</b> It carries <code>patch_sha256</code>, the hash of the patch it checked, so an applier can bind the verdict to that exact patch. A drafted patch is applied only after a person's yes for that patch.</li>
+      </ul>
+      <figure class="fig reveal" aria-label="Two paths from the plan to an applied fix. Auto-safe: the plan's exact edit, an auto patch built and verified by the skill, CI, then an auto-remediation tool that writes only if the line's hash matches. Drafted: an LLM writes edits while the gate is open, the skill verifies the patch, a person says yes for that patch, then the tool checks the patch hash, the gate and open targets before applying.">
+        <div class="hand">
+          <div class="lane" style="--c:#24d124">
+            <span class="ln">Auto-safe</span>
+            <div class="st" style="--c:var(--good)"><span class="by">1 · skill</span><b>Plan item with <code>fix</code></b>The exact edit, guarded by the old line's hash.</div>
+            <div class="st" style="--c:var(--good)"><span class="by">2 · skill</span><b><code>mkpatch.py --from-plan</code></b>Builds the auto-safe fixes into their own patch, rechecks each hash, and runs <code>--verify</code>.</div>
+            <div class="st" style="--c:var(--good)"><span class="by">3 · CI</span><b>Tests run</b>The project's tests and CI's <code>compose up</code> show whether every service still starts.</div>
+            <div class="st" style="--c:var(--good)"><span class="by">4 · applier</span><b>Hash matches, then write</b>An auto-remediation tool writes the edit only if the line on disk still hashes to <code>old_sha256</code>.</div>
+          </div>
+          <div class="lane" style="--c:var(--warn)">
+            <span class="ln">Drafted for review</span>
+            <div class="st" style="--c:var(--warn)"><span class="by">1 · LLM agent</span><b>Structured edits</b>Only while the gate is open. Every place in the item's <code>related</code> list changes together.</div>
+            <div class="st" style="--c:var(--warn)"><span class="by">2 · skill</span><b><code>mkpatch.py --edits --verify</code></b>One patch per review-gated change. The verdict carries <code>patch_sha256</code>.</div>
+            <div class="st" style="--c:var(--blue)"><span class="by">3 · person</span><b>Yes, for this patch</b>A person reads the patch, including what may change behavior, and approves it.</div>
+            <div class="st" style="--c:var(--warn)"><span class="by">4 · applier</span><b>Checks, then applies</b>Same bytes as verified, gate open, targets still open. A rescan after applying, or the patch is reversed.</div>
+          </div>
+        </div>
+        <figcaption>Human-only items enter neither path. The applier refuses a drafted patch when the gate is closed, the verdict is for other bytes, or a target is no longer open.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- 8. GET STARTED -->
 <section class="sec" id="start" data-sec>
   <div class="wrap">
     <p class="kicker reveal">Get started</p>
@@ -669,9 +738,9 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
     </div>
 
     <div class="sub">
-      <span class="num reveal">7.1</span>
+      <span class="num reveal">8.1</span>
       <h3 class="reveal">Measured on clusters built to be broken.</h3>
-      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.6.0, 2026-12-24). SCAN plus SURFACE, companion tools off:</p>
+      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.7.0, 2026-12-26). SCAN plus SURFACE, companion tools off:</p>
       <figure class="fig reveal">
         <div class="ebars">
           <div class="ebar" style="--i:0"><span class="k">K8s Goat</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">19 of 19 a manifest shows</span></div>

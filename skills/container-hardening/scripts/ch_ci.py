@@ -251,7 +251,12 @@ def to_sarif(findings: list[dict], rules_meta: list[dict], version: str) -> str:
                                                    "region": {"startLine": int(f["line"])}}}],
                "partialFingerprints": {"containerHardening/v1": f["fingerprint"]},
                "properties": {"tag": f.get("tag"), "exposureHint": f.get("exposure_hint"),
-                              "workload": f.get("workload"), "cis": f.get("cis"), "nsa": f.get("nsa")}}
+                              "workload": f.get("workload"), "cis": f.get("cis"), "nsa": f.get("nsa"),
+                              **{k: v for k, v in {
+                                  "priority": f.get("priority"), "exposure": f.get("exposure"),
+                                  "verdict": f.get("verdict"), "autonomy": f.get("autonomy"),
+                                  "draft": f.get("draft"), "changeClass": f.get("change_class")}.items()
+                                 if v is not None}}}
         if f.get("suppressed"):
             s = f["suppressed"]
             res["suppressions"] = [{"kind": "external", "status": "accepted",
