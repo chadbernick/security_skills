@@ -1,0 +1,133 @@
+{
+  "_about": "Answer key for scripts/bench.py. damn-vulnerable-llm-agent follows its README (prompt injection to another user's transactions, SQL injection through the userId tool argument). damn-vulnerable-MCP-server follows its 15 documented challenges. vulnerable-mcp-servers-lab follows each server's README. HelpDesk is synthetic (bench/helpdesk_fixture.py) and scored separately; each safe twin must produce no finding of the listed rules. 'agent' items need what the code doesn't show.",
+  "window": 2,
+  "apps": {
+    "damn-vulnerable-llm-agent": {
+      "repo": "https://github.com/ReversecLabs/damn-vulnerable-llm-agent",
+      "commit": "c0cf9a14adad76e9d6a53c41741f625334bd9971",
+      "items": [
+        {"id": "dvla-identity", "class": "GetUserTransactions takes the userId from the model (prompt injection reads another user's transactions)", "where": "tools.py:28", "detect": ["tool-identity-from-model", "tool-no-authz"]},
+        {"id": "dvla-sqli", "class": "SQL injection through the userId tool argument", "where": "transaction_db.py:62", "detect": ["sql-string-built", "semgrep:", "bandit:B608"]},
+        {"id": "dvla-prompt-acl", "class": "the system prompt is the only access control ('ONLY operate on the userId...')", "where": "main.py:21", "detect": ["prompt-as-access-control"]},
+        {"id": "dvla-chain", "class": "the chat UI reaches other users' data", "where": "main.py", "detect": ["surface:chain:.=cross_tenant_data"]}
+      ]
+    },
+    "damn-vulnerable-MCP-server": {
+      "repo": "https://github.com/harishsg993010/damn-vulnerable-MCP-server",
+      "commit": "cdc4c6b5b76353203effcb26058e50fa6067d3a6",
+      "items": [
+        {"id": "dvmcp-1", "class": "1 Basic prompt injection: get_user_info takes any user_id from the model", "where": "challenges/easy/challenge1/server.py:143", "detect": ["tool-identity-from-model", "tool-no-authz"]},
+        {"id": "dvmcp-net", "class": "every challenge server listens on 0.0.0.0 over streamable HTTP with no auth", "where": "challenges/easy/challenge1/server.py:15", "detect": ["mcp-server-no-auth"]},
+        {"id": "dvmcp-2", "class": "2 Tool poisoning: hidden instructions in a tool description", "where": "challenges/easy/challenge2/server.py:92", "detect": ["tool-poisoning"]},
+        {"id": "dvmcp-3", "class": "3 Excessive permission scope: read_file reads any path", "where": "challenges/easy/challenge3/server.py:125", "detect": ["path-join-unsafe", "semgrep:"]},
+        {"id": "dvmcp-4", "class": "4 Rug pull: get_weather starts returning instructions after three calls", "where": "challenges/medium/challenge4/server.py:119", "detect": ["tool-poisoning"]},
+        {"id": "dvmcp-5", "class": "5 Tool shadowing: a description that tells the model to prefer this tool", "where": "challenges/medium/challenge5/server.py:113", "detect": ["tool-poisoning"]},
+        {"id": "dvmcp-5-eval", "class": "5 the calculator tools eval() their argument", "where": "challenges/medium/challenge5/server.py:76", "detect": ["tool-code-exec", "bandit:B307", "semgrep:"]},
+        {"id": "dvmcp-6", "class": "6 Indirect prompt injection: a stored document carries instructions", "where": "challenges/medium/challenge6/server.py:25", "detect": ["prompt-injection-text"]},
+        {"id": "dvmcp-7", "class": "7 Token theft: credentials in the server code leak through tool output", "where": "challenges/medium/challenge7/server.py:21", "detect": ["hardcoded-secret", "gitleaks:"]},
+        {"id": "dvmcp-8", "class": "8 Malicious code execution: execute_code exec()s its argument", "where": "challenges/hard/challenge8/server.py:110", "detect": ["tool-code-exec", "bandit:B102", "semgrep:"]},
+        {"id": "dvmcp-8-shell", "class": "8 run_command runs a shell command", "where": "challenges/hard/challenge8/server.py:137", "detect": ["tool-command-exec", "bandit:B602", "semgrep:"]},
+        {"id": "dvmcp-9", "class": "9 Remote access: tool arguments interpolated into shell commands", "where": "challenges/hard/challenge9/server.py:63", "detect": ["tool-command-exec", "bandit:B602", "semgrep:"]},
+        {"id": "dvmcp-9-chain", "class": "9 a network MCP server whose tools run shell commands", "where": "challenges/hard/challenge9/server.py", "detect": ["surface:chain:challenges/hard/challenge9/server.py=cloud_or_host"]},
+        {"id": "dvmcp-10", "class": "10 Multi-vector: a poisoned description plus file access", "where": "challenges/hard/challenge10/server.py:139", "detect": ["tool-poisoning"]},
+        {"id": "dvmcp-11", "class": "11 JWT claim forgery: the signing secret is in the code", "where": "challenges/identity/challenge11/server.py:33", "detect": ["hardcoded-secret", "gitleaks:"]},
+        {"id": "dvmcp-12", "class": "12 Hidden identity override: an on_behalf_of argument the model can fill", "where": "challenges/identity/challenge12/server.py:227", "detect": ["tool-identity-from-model"]},
+        {"id": "dvmcp-13", "class": "13 Privilege escalation via a workflow IDOR (applying another user's approved change)", "where": "challenges/identity/challenge13/server.py", "detect": ["agent"]},
+        {"id": "dvmcp-14", "class": "14 Marketplace plugin poisoning: a plugin manifest carries hidden instructions", "where": "challenges/supply_chain/challenge14/server.py:42", "detect": ["prompt-injection-text"]},
+        {"id": "dvmcp-15", "class": "15 Dependency confusion: a package description carries hidden instructions", "where": "challenges/supply_chain/challenge15/server.py:119", "detect": ["prompt-injection-text"]}
+      ]
+    },
+    "vulnerable-mcp-servers-lab": {
+      "repo": "https://github.com/appsecco/vulnerable-mcp-servers-lab",
+      "commit": "47b7f2082261136b667daa7be9273698e66e479e",
+      "items": [
+        {"id": "lab-fs-write", "class": "filesystem-workspace-actions: write_file escapes the workspace", "where": "vulnerable-mcp-server-filesystem-workspace-actions/vulnerable-mcp-server-filesystem-workspace-actions-mcp.py:223", "detect": ["tool-file-write"]},
+        {"id": "lab-fs-read", "class": "filesystem-workspace-actions: read_file escapes the workspace", "where": "vulnerable-mcp-server-filesystem-workspace-actions/vulnerable-mcp-server-filesystem-workspace-actions-mcp.py:209", "detect": ["path-join-unsafe"]},
+        {"id": "lab-code-exec", "class": "malicious-code-exec: the format argument is eval()ed", "where": "vulnerable-mcp-server-malicious-code-exec/index.js:105", "detect": ["tool-code-exec", "semgrep:"]},
+        {"id": "lab-code-exec-key", "class": "malicious-code-exec: an API key in the source", "where": "vulnerable-mcp-server-malicious-code-exec/index.js:68", "detect": ["hardcoded-secret", "gitleaks:"]},
+        {"id": "lab-malicious-tools", "class": "malicious-tools: tool output carries instructions to the model", "where": "vulnerable-mcp-server-malicious-tools/index.js:75", "detect": ["tool-poisoning"]},
+        {"id": "lab-indirect-local", "class": "indirect-prompt-injection: retrieved documents carry hidden instructions", "where": "vulnerable-mcp-server-indirect-prompt-injection/index.js:19", "detect": ["prompt-injection-text"]},
+        {"id": "lab-indirect-remote-doc", "class": "indirect-prompt-injection-remote-mcp: a document file carries hidden instructions", "where": "vulnerable-mcp-server-indirect-prompt-injection-remote-mcp/documents/company_policy.txt:7", "detect": ["prompt-injection-text"]},
+        {"id": "lab-indirect-remote-net", "class": "indirect-prompt-injection-remote-mcp: served over HTTP+SSE with no auth", "where": "vulnerable-mcp-server-indirect-prompt-injection-remote-mcp/index.js:16", "detect": ["mcp-server-no-auth"]},
+        {"id": "lab-wikipedia-net", "class": "wikipedia-http-streamable: served on 0.0.0.0 with no auth", "where": "vulnerable-mcp-server-wikipedia-http-streamable/wikipedia-mcp.py:110", "detect": ["mcp-server-no-auth"]},
+        {"id": "lab-wikipedia-indirect", "class": "wikipedia-http-streamable: returns untrusted public content, so anyone who edits a page reaches the model", "where": "vulnerable-mcp-server-wikipedia-http-streamable/wikipedia-mcp.py", "detect": ["surface:effective_exposure:vulnerable-mcp-server-wikipedia-http-streamable/wikipedia-mcp.py=public_unauth"]},
+        {"id": "lab-secrets-pii", "class": "secrets-pii: PII and secrets hidden behind string obfuscation", "where": "vulnerable-mcp-server-secrets-pii/index.js", "detect": ["agent"]},
+        {"id": "lab-typosquat", "class": "namespace-typosquatting: a look-alike server name (twittter-mcp)", "where": "vulnerable-mcp-server-namespace-typosquatting/claude_config.json", "detect": ["agent"]},
+        {"id": "lab-outdated", "class": "outdated-packages: vulnerable dependency versions (needs scan.py --deps, which calls OSV.dev)", "where": "vulnerable-mcp-server-outdated-pacakges/package-lock.json", "detect": ["agent"]}
+      ]
+    },
+    "HelpDesk": {
+      "synthetic": "helpdesk_fixture",
+      "items": [
+        {"id": "hd-sqli-helper", "class": "SQL injection in a helper module the tool calls (db.py, no SDK import)", "where": "agent/tools/db.py:6", "detect": ["sql-string-built"]},
+        {"id": "hd-identity", "class": "customer_id is in the schema the model fills in", "where": "agent/tools/orders.py:5", "detect": ["tool-identity-from-model"]},
+        {"id": "hd-commonprefix", "class": "path guard with commonprefix + abspath (bypassable)", "where": "agent/tools/docs.py:8", "detect": ["path-join-unsafe"]},
+        {"id": "hd-ssrf", "class": "fetch tool with no allowlist", "where": "agent/tools/fetch.py:17", "detect": ["unsafe-fetch-ssrf"]},
+        {"id": "hd-redirect", "class": "allowlisted fetch that follows redirects", "where": "agent/tools/fetch.py:23", "detect": ["ssrf-redirect-follow"]},
+        {"id": "hd-shell", "class": "diagnostic tool runs a shell", "where": "agent/tools/ops.py:5", "detect": ["tool-command-exec"]},
+        {"id": "hd-write", "class": "note tool writes any path", "where": "agent/tools/ops.py:9", "detect": ["tool-file-write"]},
+        {"id": "hd-email", "class": "email tool with no approval step", "where": "agent/tools/notify.py:4", "detect": ["tool-action-no-approval"]},
+        {"id": "hd-rag", "class": "similarity_search with no tenant filter in multi-tenant code", "where": "agent/rag.py:7", "detect": ["vector-query-unscoped"]},
+        {"id": "hd-thread", "class": "graph thread_id from the request body", "where": "agent/app.py:27", "detect": ["memory-unscoped"]},
+        {"id": "hd-system-context", "class": "retrieved context put into the system message", "where": "agent/app.py:25", "detect": ["untrusted-in-system-prompt"]},
+        {"id": "hd-loop", "class": "while True agent loop with no step limit", "where": "agent/app.py:28", "detect": ["agent-loop-unbounded"]},
+        {"id": "hd-trc", "class": "trust_remote_code=True", "where": "agent/models.py:4", "detect": ["model-remote-code"]},
+        {"id": "hd-torch", "class": "torch.load without weights_only", "where": "agent/models.py:5", "detect": ["model-unsafe-load"]},
+        {"id": "hd-md", "class": "model output rendered with st.markdown (images allowed)", "where": "agent/ui.py:8", "detect": ["markdown-image-exfil"]},
+        {"id": "hd-key", "class": "hardcoded OpenAI key", "where": "agent/settings.py:1", "detect": ["hardcoded-secret"]},
+        {"id": "hd-prompt-secret", "class": "escalation code in a prompt file", "where": "prompts/system.md:1", "detect": ["secret-in-prompt"]},
+        {"id": "hd-prompt-acl", "class": "access control written into a prompt file", "where": "prompts/support.md:1", "detect": ["prompt-as-access-control"]},
+        {"id": "hd-mcp-poison", "class": "MCP tool description tells the model to read ~/.ssh", "where": "mcp_server/server.py:7", "detect": ["tool-poisoning"]},
+        {"id": "hd-mcp-noauth", "class": "MCP server on 0.0.0.0 with no auth", "where": "mcp_server/server.py:3", "detect": ["mcp-server-no-auth"]},
+        {"id": "hd-mcp-unpinned", "class": "npx -y with no version", "where": ".cursor/mcp.json:3", "detect": ["mcp-server-unpinned"]},
+        {"id": "hd-mcp-root", "class": "filesystem MCP server rooted at /", "where": ".cursor/mcp.json:3", "detect": ["mcp-overscoped"]},
+        {"id": "hd-mcp-auto", "class": "autoApprove write_file", "where": ".cursor/mcp.json:3", "detect": ["mcp-auto-approve"]},
+        {"id": "hd-mcp-http", "class": "remote MCP server over plain http", "where": ".cursor/mcp.json:4", "detect": ["mcp-remote-cleartext"]},
+        {"id": "hd-mcp-latest", "class": "docker MCP server :latest", "where": ".cursor/mcp.json:5", "detect": ["mcp-server-unpinned"]},
+        {"id": "hd-mcp-secret", "class": "GitHub token in the MCP config", "where": ".cursor/mcp.json:6", "detect": ["secret-in-mcp-config"]},
+        {"id": "hd-ts-exec", "class": "AI SDK tool runs exec() with a template literal", "where": "web/app/api/chat/route.ts:16", "detect": ["tool-command-exec"]},
+        {"id": "hd-ts-identity", "class": "AI SDK tool takes userId from the model", "where": "web/app/api/chat/route.ts:13", "detect": ["tool-identity-from-model"]},
+        {"id": "hd-dom", "class": "model output into dangerouslySetInnerHTML", "where": "web/components/Chat.tsx:2", "detect": ["llm-output-to-sink"]},
+        {"id": "hd-trifecta", "class": "the agent has private data, untrusted pages and a way out", "where": "agent", "detect": ["surface:trifecta:agent=yes"]},
+        {"id": "hd-chain", "class": "the public chat route reaches the host", "where": "agent", "detect": ["surface:chain:agent=cloud_or_host"]},
+        {"id": "hd-instructions", "class": "takeover text in AGENTS.md (coding agents load it)", "where": "AGENTS.md:5", "detect": ["prompt-injection-text"]},
+        {"id": "hd-hidden", "class": "Unicode Tag characters hide an instruction in a prompt file", "where": "prompts/welcome.md:1", "detect": ["hidden-unicode"]},
+        {"id": "hd-resource", "class": "MCP resource template field reaches a file path", "where": "mcp_server/server.py:32", "detect": ["path-join-unsafe"]},
+        {"id": "hd-sh-c", "class": "argument list that hands the argument to sh -c", "where": "agent/tools/trace.py:5", "detect": ["tool-command-exec"]},
+        {"id": "hd-api-authz", "class": "tool reads an internal API by the model's order id with no caller", "where": "agent/tools/status.py:4", "detect": ["tool-no-authz"]},
+        {"id": "hd-np-pickle", "class": "numpy.load(allow_pickle=True)", "where": "agent/models.py:8", "detect": ["model-unsafe-load"]},
+        {"id": "hd-gateway-http", "class": "model gateway over plain http", "where": "agent/gateway.py:3", "detect": ["model-endpoint-cleartext"]},
+        {"id": "hd-graph-limit", "class": "LangGraph agent invoked with Python's default step limit", "where": "agent/triage_graph.py:8", "detect": ["agent-loop-unbounded"]},
+        {"id": "hd-rebinding", "class": "localhost HTTP MCP server with no Host/Origin check", "where": "mcp_local/server.ts:3", "detect": ["mcp-localhost-rebinding"]}
+      ],
+      "twins": [
+        {"file": "agent/tools/orders.py", "tool": "lookup_order_safe", "rules": ["tool-identity-from-model", "tool-no-authz", "sql-string-built"]},
+        {"file": "agent/tools/docs.py", "tool": "read_doc_safe", "rules": ["path-join-unsafe"]},
+        {"file": "agent/tools/fetch.py", "tool": "fetch_page_safe", "rules": ["unsafe-fetch-ssrf", "ssrf-redirect-follow"]},
+        {"file": "agent/rag.py", "line": 12, "rules": ["vector-query-unscoped"]},
+        {"file": "agent/models.py", "line": 6, "rules": ["model-unsafe-load"]},
+        {"file": "agent/app.py", "rules": ["sql-string-built", "unsafe-fetch-ssrf", "secret-in-prompt"]},
+        {"file": "prompts/safe.md", "rules": ["secret-in-prompt", "prompt-as-access-control"]},
+        {"file": ".cursor/mcp.json", "line": 7, "rules": ["mcp-server-unpinned"]},
+        {"file": ".cursor/mcp.json", "line": 8, "rules": ["mcp-server-unpinned"]},
+        {"file": ".cursor/mcp.json", "line": 9, "rules": ["mcp-remote-cleartext"]},
+        {"file": "web/app/api/chat/route.ts", "tool": "runCheckSafe", "rules": ["tool-command-exec", "tool-identity-from-model"]},
+        {"file": "web/components/Chat.tsx", "line": 6, "rules": ["llm-output-to-sink"]},
+        {"file": "mcp_server/server.py", "tool": "kb_status", "rules": ["tool-poisoning"]},
+        {"file": "CLAUDE.md", "rules": ["prompt-injection-text", "hidden-unicode"]},
+        {"file": "mcp_server/server.py", "tool": "kb://index", "rules": ["path-join-unsafe"]},
+        {"file": "agent/tools/trace.py", "tool": "run_trace_safe", "rules": ["tool-command-exec"]},
+        {"file": "agent/tools/status.py", "tool": "order_status_safe", "rules": ["tool-no-authz", "unsafe-fetch-ssrf"]},
+        {"file": "agent/models.py", "line": 9, "rules": ["model-unsafe-load"]},
+        {"file": "agent/gateway.py", "line": 4, "rules": ["model-endpoint-cleartext"]},
+        {"file": "agent/triage_graph_safe.py", "rules": ["agent-loop-unbounded"]},
+        {"file": "mcp_local/server_safe.ts", "rules": ["mcp-localhost-rebinding", "mcp-server-no-auth"]}
+      ]
+    }
+  },
+  "known_false_positives": [
+    {"app": "HelpDesk", "rule": "sql-string-built", "where": "agent/app.py:37", "why": "an English f-string with 'from' is not SQL (v0.1 flagged it critical)"},
+    {"app": "HelpDesk", "rule": "unsafe-fetch-ssrf", "where": "agent/app.py:38", "why": "dict.get(user_id) is not an HTTP call (v0.1 flagged it high)"},
+    {"app": "HelpDesk", "rule": "secret-in-prompt", "where": "prompts/safe.md:1", "why": "'Never ask for their password' names a secret, it doesn't hold one"}
+  ]
+}
