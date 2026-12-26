@@ -426,7 +426,7 @@ pre.fleet-loop{margin:12px 0 0;background:var(--plane);border:1px solid var(--ri
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">LLM app hardening skill · v0.7.1</p>
+    <p class="kicker">LLM app hardening skill · v0.8.0</p>
     <h1 id="hero-title" data-text="The model is not a security boundary. Whoever writes its input writes its tool calls.">The model is not a security boundary. Whoever writes its input writes its tool calls.</h1>
     <p class="lead one">A tool's arguments are written by whoever puts text in front of the model. That is the user, and also anyone who plants instructions in a web page, email, ticket or document the agent reads. So the questions are about the code around the model: <span class="kw-g">whose data each tool touches and who decided</span>, what a tool argument can reach (SQL, a shell, the filesystem, <code>169.254.169.254</code>), and whether one agent can read private data, read untrusted content and send data out. This skill answers them for an LLM, agent, RAG or MCP app's own code and writes a <span class="kw-g">ranked fix plan</span> with containment steps, a checked patch and regression tests.</p>
     <figure class="fig reveal">
@@ -857,15 +857,15 @@ REPORT --fleet reports/ --out reports/fleet.md      # or --format json / csv; --
     <div class="sub">
       <span class="num reveal">9.1</span>
       <h3 class="reveal">Measured on apps built to be broken.</h3>
-      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.7.1, 2026-12-26). <span class="kw-g">32 of 32</span> code-visible weaknesses found on the three real apps; 4 more need the agent.</p>
+      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.8.0, 2026-12-27). <span class="kw-g">32 of 32</span> code-visible weaknesses found on the three real apps; 4 more need the agent.</p>
       <figure class="fig reveal">
         <div class="ebars">
           <div class="ebar" style="--i:0"><span class="k">DVLA</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">4 of 4</span></div>
           <div class="ebar" style="--i:1"><span class="k">DVMCP</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">18 of 18 · 1 for the agent</span></div>
           <div class="ebar" style="--i:2"><span class="k">MCP lab</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">10 of 10 · 3 for the agent</span></div>
-          <div class="ebar" style="--i:3"><span class="k">HelpDesk</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">40 of 40 · synthetic</span></div>
+          <div class="ebar" style="--i:3"><span class="k">HelpDesk</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">50 of 50 · synthetic</span></div>
         </div>
-        <figcaption>damn-vulnerable-llm-agent (<code>c0cf9a1</code>): 4 of 4, including the userId the model supplies and the chain to other users' transactions. damn-vulnerable-MCP-server (<code>cdc4c6b</code>): 18 of 18 code-visible weaknesses across its 15 challenges; the workflow IDOR in challenge 13 is for the agent. appsecco's vulnerable-mcp-servers-lab (<code>47b7f20</code>): 10 of 10; typosquatting, obfuscated secrets and outdated packages need the agent or <code>--deps</code>. HelpDesk is a synthetic multi-file Python, TypeScript, MCP and RAG repo (<code>bench/helpdesk_fixture.py</code>), scored separately: 40 of 40, with 0 findings on its 21 safe twins. On the official MCP servers repo, the MCP Python and TypeScript SDKs and the OpenAI Agents SDK, no high or critical finding is outside example and docs code, which ranks as internal.</figcaption>
+        <figcaption>damn-vulnerable-llm-agent (<code>c0cf9a1</code>): 4 of 4, including the userId the model supplies and the chain to other users' transactions. damn-vulnerable-MCP-server (<code>cdc4c6b</code>): 18 of 18 code-visible weaknesses across its 15 challenges; the workflow IDOR in challenge 13 is for the agent. appsecco's vulnerable-mcp-servers-lab (<code>47b7f20</code>): 10 of 10; typosquatting, obfuscated secrets and outdated packages need the agent or <code>--deps</code>. HelpDesk is a synthetic multi-file Python, TypeScript, MCP and RAG repo (<code>bench/helpdesk_fixture.py</code>), scored separately: 50 of 50, with 0 findings on its 29 safe twins. On the official MCP servers repo, the MCP Python and TypeScript SDKs and the OpenAI Agents SDK, no high or critical finding is outside example and docs code, which ranks as internal.</figcaption>
       </figure>
     </div>
 
@@ -933,12 +933,13 @@ const RADIUS_RULES = {
   cloud_or_host: new Set(['tool-command-exec', 'tool-code-exec', 'tool-file-write', 'dangerous-agent-tool',
                           'unsafe-fetch-ssrf', 'ssrf-redirect-follow', 'model-remote-code', 'model-unsafe-load']),
   cross_tenant_data: new Set(['tool-no-authz', 'tool-identity-from-model', 'sql-string-built', 'path-join-unsafe',
-                              'vector-query-unscoped', 'memory-unscoped', 'sql-agent-toolkit']),
+                              'vector-query-unscoped', 'memory-unscoped', 'sql-agent-toolkit', 'rag-ingest-untrusted']),
   account_takeover_or_action: new Set(['tool-action-no-approval', 'mcp-auto-approve', 'lethal-trifecta',
                                        'llm-output-to-sink', 'markdown-image-exfil', 'tool-poisoning',
-                                       'mcp-localhost-rebinding', 'model-endpoint-cleartext']),
+                                       'mcp-localhost-rebinding', 'model-endpoint-cleartext', 'mcp-token-passthrough']),
   prompt_or_cost: new Set(['secret-in-prompt', 'prompt-as-access-control', 'agent-loop-unbounded', 'llm-call-unbounded',
-                           'untrusted-in-system-prompt', 'prompt-injection-text', 'hidden-unicode']),
+                           'untrusted-in-system-prompt', 'prompt-injection-text', 'hidden-unicode',
+                           'mcp-sampling-unapproved']),
 };
 const CHAIN_SEV = { cloud_or_host: 'critical', cross_tenant_data: 'critical', account_takeover_or_action: 'high' };
 const RULES = {  // the rules the simulator can produce, from RULES in lah_rules.py

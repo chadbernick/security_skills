@@ -71,7 +71,10 @@ class Scan(HelpDesk):
     def test_js_tools(self):
         got = {(f["rule"], f.get("tool")) for f in self.findings if f["file"].startswith("web/")}
         self.assertEqual(got, {("tool-identity-from-model", "runCheck"), ("tool-command-exec", "runCheck"),
-                               ("llm-output-to-sink", None)})
+                               ("llm-output-to-sink", None),
+                               # tool arguments followed into helpers in web/lib (test_tsflow)
+                               ("sql-string-built", "lookupOrder"), ("unsafe-fetch-ssrf", "readPage"),
+                               ("tool-file-write", "exportNotes"), ("path-join-unsafe", "exportNotes")})
 
     def test_pinned_versions(self):
         self.assertEqual(R._pkg_pinned(["-y", "@scope/pkg@1.2.3"], "npx")[0], True)

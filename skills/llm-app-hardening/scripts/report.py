@@ -17,6 +17,7 @@ effective exposure: an agent that reads untrusted content is public, whoever its
 Usage
   report.py --scan S.jsonl [--surface surface.json] [--triage T.jsonl] [--tools agent-tools.jsonl] --repo DIR
             [--out report.md] [--sarif report.sarif] [--plan remediation-plan.json] [--fail-on P0|P1]
+            [--incident-handoff incident-handoff.json]
 
 --plan writes the machine-readable work order for a person or an auto-remediation tool (remediation-plan/v1):
 every open item with its computed priority and exposure, verdict, autonomy (agent / human), who can draft the fix
@@ -24,6 +25,11 @@ every open item with its computed priority and exposure, verdict, autonomy (agen
 together, and each chain with the step that breaks it first. If the repo holds text aimed at an AI (planted
 instructions, hidden Unicode, tool poisoning, a prompt-injection triage record), auto_remediate_blocked is true and
 no LLM-drafted change may be made; deterministic fixes still may. No repo prose is copied into the plan.
+
+--incident-handoff writes what the incident-response skill needs to open or widen a case (incident-handoff/v1):
+the P0/P1 chains, tools to disable, credential kinds and file:line locations to rotate (never values), container
+workloads, MCP servers to disable in client configs, log sources to preserve, and suggested case types and
+environments. Names and locations only. `ir.py open ... --from-handoff FILE` records it in the case.
   report.py --fleet DIR [--format md|json|csv] [--out FILE] [--fail-on P0|P1]
 """
 from __future__ import annotations
@@ -74,6 +80,7 @@ CONTROL = {  # one containment line per cookbook (cookbook/under-attack.md has t
     "model-supply-chain": "stop loading the model; pin a reviewed revision; rotate secrets on hosts that loaded it",
     "unbounded-consumption": "set max_tokens, a step limit and a per-user spend cap at the gateway",
     "indirect-injection": "split private-data tools from untrusted-content tools, or require approval on the way out",
+    "multi-agent": "turn off the handoff or delegation to the privileged agent, or put an approval or input filter on it",
     "under-attack": "contain the chain's first step (cookbook/under-attack.md); then fix every step",
     "dependencies": "upgrade the package; until then block the vulnerable feature",
 }
@@ -131,7 +138,12 @@ def apply_triage(findings, records, repo) -> list[str]:
 
 def assumed_exposure(f) -> str:
     """Untriaged: worst case, except dev and example paths (one step less than evidence-backed dev_only, so a hint
-    never buries a finding) and dependency advisories not on CISA's KEV list."""
+    never buries a finding) and dependency advisories not on CISA's KEV list. Dependency findings from cve-triage
+    (--cve-triage) keep cve-triage's tier."""
+    if f.get("cve_triage"):
+        # cve-triage already ranked it (exploitation evidence, its exposure profile and dev scope): severity carries
+        # its tier, and at public exposure PRIORITY maps critical/high/medium/low to P0/P1/P2/P3, the same tier
+        return "public_unauth"
     if f.get("exposure_hint") == "dev_only":
         return "internal_employee"
     if f.get("rule") == "vulnerable-dependency" and not f.get("kev"):
@@ -295,6 +307,207 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
                        "deterministic": sum(1 for i in items if i.get("fix")),
                        "chains": len(out_chains)},
             "items": items, "chains": out_chains}
+
+
+HANDOFF_SCHEMA = "security-skills/incident-handoff/v1"
+SECRET_RULES = {"secret-in-prompt", "hardcoded-secret", "secret-in-mcp-config"}
+CRED_KIND = {"secret-in-prompt": "secret in a prompt", "hardcoded-secret": "hardcoded credential in code",
+             "secret-in-mcp-config": "credential in an MCP client config"}
+PROVIDERS = re.compile(r"(?i)\b(openai|anthropic|aws|azure|google|gcp|github|gitlab|slack|stripe|twilio|sendgrid|"
+                       r"huggingface|postgres(?:ql)?|mysql|mongodb|redis|database url|jwt|bearer)\b")
+LOG_SOURCES = [  # (framework or "*" for every agent app, source, why)
+    ("*", "tool-call logs with arguments and results", "which tools ran, for whom, with what the model filled in"),
+    ("*", "conversation and prompt logs, including retrieved documents", "where the planted instruction came in"),
+    ("*", "model provider usage logs and billing", "volume, keys used, calls from unexpected places"),
+    ("*", "gateway, load balancer and reverse-proxy access logs for the agent's routes", "who reached the agent"),
+    ("*", "outbound proxy, egress firewall and DNS logs for the agent's hosts", "where data was sent"),
+    ("openai", "OpenAI project usage and audit logs", "key use by project and time"),
+    ("openai-agents", "OpenAI Agents SDK traces (if tracing is on)", "each run's tool calls and handoffs"),
+    ("anthropic", "Anthropic Console usage logs", "key use by workspace and time"),
+    ("langchain", "LangSmith or callback-handler traces (if tracing is on)", "each run's tool calls"),
+    ("langgraph", "LangGraph checkpointer state and LangSmith traces (if on)", "the steps each thread took"),
+    ("llama-index", "LlamaIndex callback or instrumentation traces (if on)", "retrievals and tool calls"),
+    ("crewai", "CrewAI task and tool logs", "which agent ran which tool"),
+    ("autogen", "AutoGen conversation logs", "agent-to-agent messages and tool calls"),
+    ("vercel-ai-sdk", "the hosting platform's function logs for the AI SDK routes", "tool calls per request"),
+    ("bedrock", "CloudTrail and Bedrock model-invocation logs (if enabled)", "invocations by role and time"),
+    ("google-genai", "Cloud Audit Logs and Vertex AI request-response logs (if enabled)", "invocations by identity"),
+    ("mcp", "MCP server logs (stderr of stdio servers, HTTP access logs of network servers)", "tool calls the "
+     "server answered and from where"),
+    ("mcp-config", "MCP client logs on every machine whose config is in the repo (IDE and desktop clients)",
+     "which servers launched and what they ran"),
+    ("vector-store", "vector store and database query logs", "retrievals across tenants"),
+    ("kubernetes", "container stdout and stderr (including the previous container) and the Kubernetes audit log",
+     "what the pod ran and which API calls its token made"),
+    ("compose", "docker logs for the agent's service", "what the container ran"),
+    ("cloud", "the cloud audit log for the workload identity (CloudTrail, Cloud Audit Logs, Azure Activity Log)",
+     "what the role did after a tool reached it"),
+]
+
+
+def _ident(x, n=160) -> str:
+    """A name taken from the repo (tool, agent, MCP server, workload): identifier characters only."""
+    return re.sub(r"[^\w.:/@+\-{}*\[\]]", "_", str(x if x is not None else ""))[:n]
+
+
+def incident_handoff(findings, chains, matrix, surface, repo) -> dict:
+    """incident-handoff/v1 for the incident-response skill (SKILL.md Output contract): the P0/P1 chains, tools to
+    disable, credentials to rotate (kind and file:line, never values), container workloads, MCP servers to disable
+    in client configs and log sources to preserve. Names and locations only; no repo prose."""
+    import datetime as dt
+    surface = surface or {}
+    by_fp = {f["fingerprint"]: f for f in findings}
+    hot = ("P0", "P1")
+    tool_where = {}
+    agent_of_tool = defaultdict(set)
+    for a in surface.get("agents") or []:
+        for t in a.get("tools") or []:
+            tool_where.setdefault(t["tool"], t["where"])
+            agent_of_tool[t["tool"]].add(a["agent"])
+    surf_chain = {(c["agent"], c["blast_radius"]): c for c in surface.get("chains") or []}
+    agents = {a["agent"]: a for a in surface.get("agents") or []}
+    out_chains, chain_agents = [], set()
+    for c in chains:
+        if c["priority"] not in hot:
+            continue
+        fl = (c["where"].rsplit(":", 1) + ["1"])[0]
+        sc = surf_chain.get((c["agent"], c["radius"])) or {}
+        steps = [{"rule": s.get("rule") or (by_fp.get(s.get("fingerprint")) or {}).get("rule"), "where": s.get("where"),
+                  "fingerprint": s.get("fingerprint"), "tool": _ident((by_fp.get(s.get("fingerprint")) or {})
+                                                                      .get("tool")) or None,
+                  "egress_constrained": bool(s.get("egress_constrained"))} for s in c["steps"] if s.get("where")]
+        cont = (agents.get(c["agent"]) or {}).get("container") or {}
+        out_chains.append({"chain_id": S.fingerprint(c["rule"], fl, c["agent"] + c["radius"]),
+                           "agent": _ident(c["agent"]), "blast_radius": c["radius"], "priority": c["priority"],
+                           "exposure": c["exposure"], "source": c.get("source", "surface"), "where": c["where"],
+                           "steps": steps, "evidence": c.get("evidence_refs") or [],
+                           "workload": _ident(cont.get("workload")) or None,
+                           "egress_constrained": sc.get("egress_constrained"),
+                           "cloud_account_path": bool(sc.get("cloud_account_path"))})
+        chain_agents.add(c["agent"])
+    tools: dict = {}
+
+    def add_tool(name, f_where, rule, prio, cookbook):
+        if not name:
+            return
+        t = tools.setdefault(name, {"tool": _ident(name), "where": tool_where.get(name), "agents":
+                                    sorted(_ident(a) for a in agent_of_tool.get(name, ())), "rules": [],
+                                    "priority": prio, "finding_locations": [], "why": []})
+        if rule not in t["rules"]:
+            t["rules"].append(rule)
+        if f_where and f_where not in t["finding_locations"]:
+            t["finding_locations"].append(f_where)
+        why = CONTROL.get(cookbook)
+        if why and why not in t["why"]:
+            t["why"].append(why)
+        if prio < t["priority"]:
+            t["priority"] = prio
+    for f in findings:
+        p = priority(f)
+        if p in hot and f.get("tool"):
+            add_tool(f["tool"], f"{f['file']}:{f['line']}", f["rule"], p, f.get("cookbook"))
+    for c in out_chains:
+        for s in c["steps"]:
+            f = by_fp.get(s["fingerprint"]) or {}
+            if f.get("tool"):
+                add_tool(f["tool"], s["where"], f["rule"], c["priority"], f.get("cookbook"))
+    for x in matrix:
+        if x["priority"] in hot:
+            add_tool(x.get("tool"), x.get("where"), x["rule"], x["priority"], x.get("cookbook"))
+    creds = []
+    for f in findings:
+        if priority(f) is None:
+            continue
+        if f["rule"] in SECRET_RULES or str(f["rule"]).startswith("gitleaks") or "key" in str(f.get("change_class")
+                                                                                              or "").split("+"):
+            m = PROVIDERS.search(f.get("message") or "")
+            creds.append({"kind": CRED_KIND.get(f["rule"], "credential (" + _ident(f["rule"], 60) + ")")
+                          + (f": {m.group(1).lower()}" if m else ""), "rule": f["rule"], "file": f["file"],
+                          "line": f["line"], "fingerprint": f["fingerprint"], "priority": priority(f)})
+    for c in out_chains:
+        if c["blast_radius"] == "cloud_or_host":
+            creds.append({"kind": "every credential the agent process can read (environment, mounted secrets, model "
+                                  "provider key, database user, MCP tokens)", "agent": c["agent"],
+                          "priority": c["priority"], "why": "a tool on this chain runs code, writes files or fetches "
+                                                            "URLs on the host"})
+            ci = ((agents.get(c["agent"]) or {}).get("container") or {}).get("cloud_identity")
+            if ci:
+                creds.append({"kind": "cloud workload identity", "identity": _ident(ci, 300),
+                              "workload": c["workload"], "agent": c["agent"], "priority": c["priority"],
+                              "why": "the chain's tool reaches the pod's cloud role" +
+                                     (" with unrestricted egress (cloud-account path)" if c["cloud_account_path"]
+                                      else "")})
+    hot_agents = chain_agents | {a for t in tools.values() for a in agent_of_tool.get(t["tool"], ())}
+    wl: dict = {}
+    for name in sorted(hot_agents):
+        cont = (agents.get(name) or {}).get("container")
+        if cont:
+            w = wl.setdefault(cont.get("workload"), {
+                "workload": _ident(cont.get("workload")), "agents": [], "kind": cont.get("kind"),
+                "blast_radius": cont.get("blast_radius"), "egress": cont.get("egress"),
+                "egress_class": cont.get("egress_class"),
+                "cloud_identity": _ident(cont.get("cloud_identity"), 300) or None, "non_root": cont.get("non_root")})
+            w["agents"].append(_ident(name))
+    workloads = sorted(wl.values(), key=lambda w: w["workload"])
+    mcp: dict = {}
+    for f in findings:
+        p = priority(f)
+        if p in hot and f.get("server") is not None:
+            k = (f["server"], f["file"])
+            m = mcp.setdefault(k, {"server": _ident(f["server"]), "config": f"{f['file']}:{f['line']}", "rules": [],
+                                   "priority": p, "why": CONTROL["mcp"]})
+            if f["rule"] not in m["rules"]:
+                m["rules"].append(f["rule"])
+            m["priority"] = min(m["priority"], p)
+    for c in out_chains:
+        a = agents.get(c["agent"]) or {}
+        if a and a.get("tools") and all(t.get("framework") == "mcp" for t in a["tools"]):
+            mcp.setdefault((c["agent"], None), {"server": c["agent"], "config": None, "where": a.get("where"),
+                                                "rules": sorted({s["rule"] for s in c["steps"] if s["rule"]}),
+                                                "priority": c["priority"],
+                                                "why": "an MCP server in this repo is on a P0/P1 chain: remove it from "
+                                                       "every client config that launches it until the chain is "
+                                                       "broken"})
+    inv = surface.get("inventory") or {}
+    have = set(inv.get("frameworks") or []) | {"*"}
+    if inv.get("mcp_configs"):
+        have.add("mcp-config")
+    if inv.get("unscoped_vector_queries"):
+        have.add("vector-store")
+    for w in workloads:
+        have.add("compose" if w["kind"] == "compose" else "kubernetes")
+        if w["cloud_identity"]:
+            have.add("cloud")
+    logs = [{"source": s, "why": why, "for": fw} for fw, s, why in LOG_SOURCES if fw in have]
+    types = {"web-compromise": "an agent or tool in the app was abused (prompt injection steering tools)"}
+    if creds:
+        types["credential-compromise"] = "credentials to rotate: in code, prompts or configs, or reachable by a tool"
+    if any(c["radius"] in ("cross_tenant_data", "account_takeover_or_action") or
+           ((agents.get(c["agent"]) or {}).get("trifecta") or {}).get("exfil") for c in chains if c["priority"] in hot):
+        types["data-exfil"] = "a P0/P1 chain reads other users' data or has a way to send data out"
+    envs = {"web": "the agent is served by the application"}
+    for w in workloads:
+        if w["kind"] != "compose":
+            envs["kubernetes"] = f"workload {w['workload']}"
+        ci = str(w.get("cloud_identity") or "").lower()
+        for k, rx in (("aws", r"\baws\b|arn:aws"), ("gcp", r"\bgcp\b|gke|gserviceaccount"),
+                      ("azure", r"\bazure\b")):
+            if re.search(rx, ci):
+                envs[k] = f"workload {w['workload']} runs as a {k} identity"
+    tl = sorted(tools.values(), key=lambda t: (t["priority"], t["tool"]))
+    ml = sorted(mcp.values(), key=lambda m: (m["priority"], m["server"]))
+    counts = {"chains": len(out_chains), "tools_to_disable": len(tl), "credentials_to_rotate": len(creds),
+              "container_workloads": len(workloads), "mcp_servers_to_disable": len(ml), "log_sources": len(logs)}
+    return {"schema": HANDOFF_SCHEMA, "skill": "llm-app-hardening", "version": S.VERSION,
+            "repo": Path(str(repo)).name if repo else None,
+            "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "summary": (f"llm-app-hardening: {len(out_chains)} P0/P1 agent abuse chain(s), {len(tl)} tool(s) to "
+                        f"disable, {len(creds)} credential(s) to rotate, {len(ml)} MCP server(s) to disable"),
+            "case_types": sorted(types), "case_types_why": types, "case_envs": sorted(envs), "case_envs_why": envs,
+            "counts": counts, "chains": out_chains, "tools_to_disable": tl, "credentials_to_rotate": creds,
+            "container_workloads": workloads, "mcp_servers_to_disable": ml, "log_sources": logs,
+            "limits": "Static analysis of the repo: it names what the code can do, not what an attacker did. Confirm "
+                      "each lead in the logs listed here."}
 
 
 def _cell(x) -> str:
@@ -486,6 +699,9 @@ def main(argv=None):
     ap.add_argument("--out")
     ap.add_argument("--sarif")
     ap.add_argument("--plan", help="write the remediation plan (remediation-plan/v1 JSON) here")
+    ap.add_argument("--incident-handoff", metavar="FILE", help="write the incident-response handoff "
+                    "(incident-handoff/v1 JSON) here: P0/P1 chains, tools to disable, credentials to rotate, "
+                    "container workloads, MCP servers to disable, log sources to preserve")
     ap.add_argument("--fleet", metavar="DIR")
     ap.add_argument("--format", choices=["md", "json", "csv"], default="md")
     ap.add_argument("--fail-on", choices=["P0", "P1"])
@@ -525,6 +741,13 @@ def main(argv=None):
         print(f"wrote {a.plan}: {doc['counts']['items']} item(s), {doc['counts']['auto_safe']} auto-safe"
               + (" — auto-remediation BLOCKED: text aimed at an AI is in the repo" if doc["auto_remediate_blocked"]
                  else ""), file=sys.stderr)
+    if a.incident_handoff:
+        doc = incident_handoff(findings, chains, matrix, surface, repo)
+        Path(a.incident_handoff).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.incident_handoff).write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+        print(f"wrote {a.incident_handoff}: {doc['summary']}. Open the case with: ir.py open --id CASE ... "
+              f"--from-handoff {a.incident_handoff}" + ("" if surface else " (no --surface: chains, tools' "
+                                                         "locations and workloads are missing)"), file=sys.stderr)
     if a.sarif:
         keep = []
         for f in findings:

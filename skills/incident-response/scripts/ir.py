@@ -13,9 +13,14 @@ Subcommands
   first-hour [--id ID] [--profile PATH]   the one-page first hour, with the company's Day-0 contacts filled in
   profile init --out PATH | profile check [--profile PATH]   create or validate the Day-0 profile (TOML)
   open    --id ID --company NAME --env aws,azure,... --type bec,... --severity P1-P4 [--commander NAME]
-          [--profile PATH]
+          [--profile PATH] [--from-handoff FILE]
   update  --id ID --by NAME --reason TEXT [--severity P?] [--add-env ...] [--add-type ...] [--commander NAME]
-          [--profile PATH]                re-classify or widen an open case; every change is logged as a decision
+          [--profile PATH] [--from-handoff FILE]
+                                          re-classify or widen an open case; every change is logged as a decision
+          --from-handoff: an application incident handoff (incident-handoff/v1, written by a hardening skill that
+          reviewed the app's code). Its suggested types (web-compromise, credential-compromise, data-exfil) and
+          environments are added, and its leads (chains, tools and MCP servers to disable, credentials to rotate,
+          workloads, logs to preserve) go on the timeline. It never marks a step done.
   log     --id ID --text TEXT [--phase PHASE] [--kind event|decision|action|evidence|comms] [--by NAME]
   sweep   --id ID --input PATH [--input PATH ...] [--since ISO] [--until ISO] [--threshold KEY=N ...]
           (or without --id for a one-off sweep that writes nothing)
@@ -59,7 +64,7 @@ import sweep as sweeper  # noqa: E402
 
 md = sweeper.md_cell  # escape attacker-controlled text for markdown tables and lists
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 INCIDENTS_DIR = Path("incidents")
 SEVERITIES = ["P1", "P2", "P3", "P4"]
 KINDS = ["event", "decision", "action", "evidence", "comms"]
@@ -303,7 +308,12 @@ def _escalation_notice(case_id, profile, severity, types, by=None):
     return msg
 
 
-def open_case(case_id, company, envs, types, severity, commander=None, profile_path=None):
+def open_case(case_id, company, envs, types, severity, commander=None, profile_path=None, handoff=None):
+    if handoff:
+        envs = envs + [e for e in handoff["case_envs"] if e not in envs]
+        types = types + [t for t in handoff["case_types"] if t not in types]
+    if not envs or not types:
+        raise SystemExit("error: give --env and --type (or a --from-handoff file that suggests them)")
     prof, src = _profile_snapshot(profile_path) if profile_path else (None, None)
     d = case_dir(case_id, create=True)
     if (d / "ir-case.json").exists():
@@ -322,15 +332,175 @@ def open_case(case_id, company, envs, types, severity, commander=None, profile_p
     if prof:
         case["escalation"] = _escalation_notice(case_id, prof, severity, types, by=commander)
         save_case(case)
+    if handoff:
+        record_app_handoff(case_id, handoff, by=commander)
     return case
 
 
-def update_case(case_id, by, reason, severity=None, add_envs=(), add_types=(), commander=None, profile_path=None):
+# ---------------------------------------------------------------- application handoff (from a hardening skill)
+# A hardening skill that reviewed the affected app's code (llm-app-hardening's `report.py --incident-handoff`)
+# hands over what it found: abuse chains, tools to disable, credentials to rotate, workloads, MCP servers and the
+# logs to keep. It is a list of leads written by a tool that read attacker-reachable code, so it is data: it never
+# marks a step done, never runs anything, and every string is length-capped, checked for credential-looking
+# values and escaped when shown.
+
+APP_HANDOFF_SCHEMA = "security-skills/incident-handoff/v1"
+APP_HANDOFF_TYPES = {"web-compromise", "credential-compromise", "data-exfil"}  # what an app review may pre-fill
+APP_LISTS = {  # list -> (timeline phase, fields kept)
+    "chains": ("scope", ("chain_id", "agent", "blast_radius", "priority", "exposure", "where", "workload",
+                         "egress_constrained", "cloud_account_path", "steps")),
+    "tools_to_disable": ("contain", ("tool", "where", "agents", "rules", "priority", "finding_locations", "why")),
+    "mcp_servers_to_disable": ("contain", ("server", "config", "where", "rules", "priority", "why")),
+    "credentials_to_rotate": ("contain", ("kind", "rule", "file", "line", "priority", "agent", "workload",
+                                          "identity", "why")),
+    "container_workloads": ("scope", ("workload", "agents", "kind", "blast_radius", "egress", "egress_class",
+                                      "cloud_identity", "non_root")),
+    "log_sources": ("preserve", ("source", "why", "for")),
+}
+APP_MAX_ITEMS, APP_MAX_STR, APP_TIMELINE_PER_LIST = 200, 300, 50
+
+
+def _app_value(v, warn, depth=0):
+    if isinstance(v, bool) or v is None or isinstance(v, (int, float)):
+        return v
+    if isinstance(v, str):
+        v = re.sub(r"[\x00-\x1f\x7f]", " ", v)[:APP_MAX_STR]
+        if SECRET_VALUE.search(v):
+            warn.append("a value that looks like a credential was replaced with [REDACTED]")
+            return "[REDACTED]"
+        return v
+    if isinstance(v, list) and depth < 2:
+        return [_app_value(x, warn, depth + 1) for x in v[:APP_MAX_ITEMS]]
+    if isinstance(v, dict) and depth < 2:
+        return {str(k)[:40]: _app_value(x, warn, depth + 1) for k, x in list(v.items())[:20]}
+    return str(v)[:APP_MAX_STR]
+
+
+def load_app_handoff(path):
+    """Read and normalize an incident-handoff/v1 file. Returns (doc, warnings)."""
+    p = Path(path)
+    try:
+        raw = json.loads(p.read_text())
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"error: can't read the handoff {p}: {type(e).__name__}")
+    if not isinstance(raw, dict) or raw.get("schema") != APP_HANDOFF_SCHEMA:
+        raise SystemExit(f"error: {p} is not an incident handoff (schema {APP_HANDOFF_SCHEMA})")
+    warn = []
+    doc = {"schema": APP_HANDOFF_SCHEMA, "skill": _app_value(str(raw.get("skill") or "unknown"), warn)[:60],
+           "version": _app_value(str(raw.get("version") or ""), warn)[:20],
+           "repo": _app_value(str(raw.get("repo") or ""), warn)[:120],
+           "generated": _app_value(str(raw.get("generated") or ""), warn)[:40],
+           "file": p.name, "sha256": _sha256(p)}
+    types = [t for t in raw.get("case_types") or [] if isinstance(t, str)]
+    bad = [t for t in types if t not in APP_HANDOFF_TYPES or t not in runbooks.TYPES]
+    if bad:
+        warn.append(f"case types not taken from the handoff: {', '.join(md(t, 40) for t in bad[:5])} (an app review "
+                    f"may suggest only {', '.join(sorted(APP_HANDOFF_TYPES))})")
+    doc["case_types"] = [t for t in types if t not in bad]
+    envs = [e for e in raw.get("case_envs") or [] if isinstance(e, str)]
+    bad = [e for e in envs if e not in runbooks.ENVS or e == "any"]
+    if bad:
+        warn.append(f"environments not taken from the handoff: {', '.join(md(e, 40) for e in bad[:5])}")
+    doc["case_envs"] = [e for e in envs if e not in bad]
+    for name, (_, keys) in APP_LISTS.items():
+        items = raw.get(name) if isinstance(raw.get(name), list) else []
+        if len(items) > APP_MAX_ITEMS:
+            warn.append(f"{name}: only the first {APP_MAX_ITEMS} of {len(items)} kept")
+        doc[name] = [{k: _app_value(x[k], warn) for k in keys if k in x} for x in items[:APP_MAX_ITEMS]
+                     if isinstance(x, dict)]
+    doc["counts"] = {name: len(doc[name]) for name in APP_LISTS}
+    doc["summary"] = (f"{doc['skill']} handoff: {doc['counts']['chains']} P0/P1 chain(s), "
+                      f"{doc['counts']['tools_to_disable']} tool(s) to disable, "
+                      f"{doc['counts']['credentials_to_rotate']} credential(s) to rotate, "
+                      f"{doc['counts']['mcp_servers_to_disable']} MCP server(s) to disable")
+    return doc, sorted(set(warn))
+
+
+def _app_lead(name, x):
+    """One timeline line per lead, in this tool's own words; values are the handoff's names and locations."""
+    if name == "chains":
+        return (f"{x.get('priority')} agent abuse chain via {x.get('agent')} to {x.get('blast_radius')} "
+                f"({x.get('exposure')}) at {x.get('where')}"
+                + (f", workload {x['workload']}" if x.get("workload") else "")
+                + ("; cloud-account path (unrestricted egress, cloud identity)" if x.get("cloud_account_path") else ""))
+    if name == "tools_to_disable":
+        return (f"disable tool {x.get('tool')} ({x.get('where') or 'location not given'}; "
+                f"{', '.join(map(str, x.get('rules') or []))}): {'; '.join(map(str, x.get('why') or []))}")
+    if name == "mcp_servers_to_disable":
+        return (f"disable MCP server {x.get('server')} in client configs"
+                + (f" ({x['config']})" if x.get("config") else f" ({x.get('where')})" if x.get("where") else "")
+                + f": {', '.join(map(str, x.get('rules') or []))}")
+    if name == "credentials_to_rotate":
+        loc = f"at {x['file']}:{x.get('line')}" if x.get("file") else "for " + ", ".join(
+            f"{k} {x[k]}" for k in ("agent", "workload", "identity") if x.get(k))
+        return f"rotate {x.get('kind')} {loc}" + (f": {x['why']}" if x.get("why") else "")
+    if name == "container_workloads":
+        return (f"workload {x.get('workload')} runs agent(s) {', '.join(map(str, x.get('agents') or [])) or '?'} "
+                f"(blast radius {x.get('blast_radius')}, "
+                f"egress {x.get('egress')}" + (f", identity {x['cloud_identity']}" if x.get("cloud_identity") else "")
+                + ")")
+    return f"preserve {x.get('source')}: {x.get('why')}"
+
+
+def record_app_handoff(case_id, doc, by=None):
+    """Save the normalized handoff in the case folder and put each lead on the timeline. Records only: no step is
+    marked done or skipped, and nothing is run."""
+    case = load_case(case_id)
+    seen = case.setdefault("from_handoff", [])
+    if any(h.get("sha256") == doc["sha256"] for h in seen):
+        return 0
+    out = case_dir(case_id) / f"app-handoff-{doc['sha256'][:12]}.json"
+    out.write_text(json.dumps(doc, indent=2))
+    seen.append({k: doc[k] for k in ("file", "sha256", "skill", "version", "repo", "generated", "counts")}
+                | {"saved_as": out.name, "ts": now(), "by": by})
+    save_case(case)
+    append_timeline(case_id, "evidence", f"Application handoff from {doc['skill']} {doc['version']} recorded "
+                    f"({doc['file']}, sha256 {doc['sha256'][:12]}): {doc['summary']}. Leads only: each containment "
+                    "step still needs the IC's approval", phase="triage", by=by, source="app-handoff")
+    n = 0
+    for name, (phase, _) in APP_LISTS.items():
+        items = doc[name]
+        for x in items[:APP_TIMELINE_PER_LIST]:
+            append_timeline(case_id, "event", f"{doc['skill']} lead: {_app_lead(name, x)}", phase=phase, by=by,
+                            source="app-handoff", item=name)
+            n += 1
+        if len(items) > APP_TIMELINE_PER_LIST:
+            append_timeline(case_id, "event", f"{doc['skill']} lead: {len(items) - APP_TIMELINE_PER_LIST} more "
+                            f"{name.replace('_', ' ')} in {out.name}", phase=phase, by=by, source="app-handoff",
+                            item=name)
+    return n
+
+
+def app_handoff_lines(docs):
+    """Report and handoff section: the application leads, escaped."""
+    out = []
+    for doc in docs:
+        out += [f"## Application leads ({md(doc.get('skill'))} {md(doc.get('version'))}, repo "
+                f"{md(doc.get('repo')) or '?'})", "",
+                "_From a static review of the app's code: what it can do, not what the attacker did. Confirm each "
+                "in the logs; every containment change still needs the IC's approval._", ""]
+        for name, title in (("chains", "Abuse chains (P0/P1)"), ("tools_to_disable", "Tools to disable"),
+                            ("mcp_servers_to_disable", "MCP servers to disable in client configs"),
+                            ("credentials_to_rotate", "Credentials to rotate (locations, never values)"),
+                            ("container_workloads", "Container workloads"),
+                            ("log_sources", "Log sources to preserve")):
+            items = doc.get(name) or []
+            if items:
+                out += [f"**{title}**", ""] + [f"- {md(_app_lead(name, x), 400)}" for x in items[:50]]
+                out += ([f"- … {len(items) - 50} more in the case folder"] if len(items) > 50 else []) + [""]
+    return out
+
+
+def update_case(case_id, by, reason, severity=None, add_envs=(), add_types=(), commander=None, profile_path=None,
+                handoff=None):
     """Re-classify or widen an open case. Every change is a recorded decision with a reason."""
     by, reason = (by or "").strip() or None, (reason or "").strip() or None
     if not (by and reason):
         raise SystemExit("error: --by and --reason are required: every change to a case is a recorded decision")
     case = load_case(case_id)
+    if handoff:
+        add_envs = list(add_envs) + [e for e in handoff["case_envs"] if e not in add_envs]
+        add_types = list(add_types) + [t for t in handoff["case_types"] if t not in add_types]
     changes = []
     if severity and severity != case["severity"]:
         changes.append(f"severity {case['severity']} -> {severity}")
@@ -350,11 +520,16 @@ def update_case(case_id, by, reason, severity=None, add_envs=(), add_types=(), c
     if profile_path:
         case["profile"], case["profile_source"] = _profile_snapshot(profile_path)
         changes.append(f"profile reloaded from {profile_path}")
+    if handoff:
+        changes.append(f"application handoff {handoff['file']} from {handoff['skill']}")
     if not changes:
         raise SystemExit("error: nothing to change")
     save_case(case)
     append_timeline(case_id, "decision", "Case updated: " + "; ".join(changes) + f". Reason: {reason}",
                     phase=case["phase"], by=by)
+    if handoff:
+        record_app_handoff(case_id, handoff, by=by)
+        case = load_case(case_id)
     notes = []
     if "insider" in new_types:
         notes.append("insider type added: every step past triage now waits for insider-legal-auth, and so does "
@@ -579,8 +754,10 @@ def build_report(case_id):
     d = case_dir(case_id)
     sweeps = [json.loads(p.read_text()) for p in sorted(d.glob("ir-sweep-*.json"))]
     triage = {p.stem: json.loads(p.read_text()) for p in sorted(d.glob("*.json"))
-              if not p.name.startswith("ir-")}
-    return {"case": case, "timeline": read_timeline(case_id), "sweeps": sweeps, "triage": triage,
+              if not p.name.startswith(("ir-", "app-handoff-"))}
+    apps = [json.loads((d / h["saved_as"]).read_text()) for h in case.get("from_handoff") or []
+            if (d / h["saved_as"]).exists()]
+    return {"case": case, "timeline": read_timeline(case_id), "sweeps": sweeps, "triage": triage, "app_handoffs": apps,
             "plan": plan(case["envs"], case["types"], case=case), "evidence": read_evidence(case_id),
             "verify": evidence_verify(case_id)}
 
@@ -611,6 +788,7 @@ def report_md(r):
         out.append("")
     if r["triage"]:
         out += ["## Other tool output in this case folder", ""] + _triage_lines(r["triage"]) + [""]
+    out += app_handoff_lines(r.get("app_handoffs") or [])
     out += ["## Timeline (UTC)", "", "| Time | Kind | Phase | By | What |", "| --- | --- | --- | --- | --- |"]
     out += [f"| {e['ts']} | {e['kind']} | {e.get('phase') or ''} | {md(e.get('by'))} | "
             f"{md(e['text'])}{' (approved: ' + md(e['approved_by']) + ')' if e.get('approved_by') else ''} |"
@@ -782,7 +960,7 @@ def build_handoff(case_id):
     decisions = [e for e in r["timeline"] if e["kind"] == "decision"]
     return {"case": case, "checklist": checklist, "evidence": r["evidence"], "verify": verify,
             "actions": actions, "decisions": decisions, "sweeps": r["sweeps"], "timeline": r["timeline"],
-            "triage": r["triage"], "plan": r["plan"]}
+            "triage": r["triage"], "plan": r["plan"], "app_handoffs": r["app_handoffs"]}
 
 
 def handoff_md(h):
@@ -848,6 +1026,8 @@ def handoff_md(h):
         out += [f"| {f['severity']} | {md(f['title'])} | `{md(f['actor'])}` | {md(f['first_seen'])} |" for f in findings]
     if h["triage"]:
         out += ["", "## Other tool output in the case folder", ""] + _triage_lines(h["triage"])
+    if h.get("app_handoffs"):
+        out += [""] + app_handoff_lines(h["app_handoffs"])
     out += ["", "## Full timeline", "", "See `ir-timeline.jsonl` in the case folder, or `ir.py report`.", "",
             "_Confidential incident material. Share only with the engaged responders, over the agreed channel._"]
     return "\n".join(out)
@@ -949,8 +1129,11 @@ def main(argv=None):
     s = sub.add_parser("open")
     s.add_argument("--id", required=True)
     s.add_argument("--company", required=True)
-    s.add_argument("--env", required=True)
-    s.add_argument("--type", required=True)
+    s.add_argument("--env", help="required unless --from-handoff suggests environments")
+    s.add_argument("--type", help="required unless --from-handoff suggests types")
+    s.add_argument("--from-handoff", metavar="FILE", help="an application incident handoff (incident-handoff/v1, "
+                   "from llm-app-hardening's report.py --incident-handoff): pre-fills types and envs, records its "
+                   "leads on the timeline")
     s.add_argument("--severity", required=True, choices=SEVERITIES)
     s.add_argument("--commander")
     s.add_argument("--profile")
@@ -964,6 +1147,7 @@ def main(argv=None):
     s.add_argument("--add-type")
     s.add_argument("--commander")
     s.add_argument("--profile")
+    s.add_argument("--from-handoff", metavar="FILE", help="record an application incident handoff in this case")
 
     s = sub.add_parser("drill")
     s.add_argument("--scenario", choices=list(drill.SCENARIOS))
@@ -1078,8 +1262,18 @@ def main(argv=None):
             return 1 if missing else 0
     elif a.cmd == "open":
         path = find_profile(a.profile)
+        handoff = None
+        if a.from_handoff:
+            handoff, warns = load_app_handoff(a.from_handoff)
+            for w in warns:
+                print(f"warning: handoff: {w}", file=sys.stderr)
+        elif not (a.env and a.type):
+            raise SystemExit("error: --env and --type are required (or --from-handoff FILE)")
         case = open_case(a.id, a.company, _csv(a.env, envs_all, "env"), _csv(a.type, types_all, "type"),
-                         a.severity, a.commander, profile_path=path)
+                         a.severity, a.commander, profile_path=path, handoff=handoff)
+        if handoff:
+            print(f"recorded {handoff['summary']} on the timeline (leads only: no step is marked done). Types "
+                  f"{','.join(case['types'])}, envs {','.join(case['envs'])}.")
         if not path:
             print("warning: no Day-0 profile (--profile, IR_PROFILE or ./ir-profile.toml). Contacts and account "
                   "ids won't be filled in. Add one later: ir.py update --profile PATH", file=sys.stderr)
@@ -1088,10 +1282,15 @@ def main(argv=None):
         print(f"opened {case['id']} at {INCIDENTS_DIR / case['id']}. Next: `ir.py first-hour --id {case['id']}`, "
               f"then `ir.py plan --id {case['id']} --mode now`")
     elif a.cmd == "update":
+        handoff = None
+        if a.from_handoff:
+            handoff, warns = load_app_handoff(a.from_handoff)
+            for w in warns:
+                print(f"warning: handoff: {w}", file=sys.stderr)
         case, changes, notes = update_case(a.id, a.by, a.reason, a.severity,
                                            _csv(a.add_env, envs_all, "env") if a.add_env else [],
                                            _csv(a.add_type, types_all, "type") if a.add_type else [],
-                                           a.commander, a.profile)
+                                           a.commander, a.profile, handoff=handoff)
         print("updated: " + "; ".join(changes))
         for n in notes:
             print(n)

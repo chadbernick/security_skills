@@ -375,8 +375,280 @@ export function SafeBubble({ message }: { message: { content: string } }) {
   return <div className="bubble">{message.content}</div>;
 }
 """,
+    # TypeScript tools whose arguments reach helpers in other files (a relative import, a tsconfig path
+    # alias, a namespace import, a default import), each next to a safe twin
+    "web/tsconfig.json": """\
+{
+  // Next.js path aliases
+  "compilerOptions": {
+    "strict": true,
+    "paths": { "@/*": ["./*"], },
+  },
+}
+""",
+    "web/app/api/support/route.ts": """\
+import { streamText, tool } from "ai";
+import { openai } from "@ai-sdk/openai";
+import { z } from "zod";
+import { findOrder, findOrderSafe } from "../../../lib/orders";
+import * as net from "@/lib/net";
+import saveExport, { saveExportSafe } from "@/lib/exports";
+
+export async function POST(req: Request) {
+  const { messages } = await req.json();
+  return streamText({
+    model: openai("gpt-4o"),
+    messages,
+    tools: {
+      lookupOrder: tool({
+        description: "Look up an order by its id.",
+        parameters: z.object({ orderId: z.string() }),
+        execute: async ({ orderId }) => findOrder(orderId),
+      }),
+      lookupOrderSafe: tool({
+        description: "Look up an order by its id.",
+        parameters: z.object({ orderId: z.string() }),
+        execute: async ({ orderId }) => findOrderSafe(orderId),
+      }),
+      readPage: tool({
+        description: "Read a web page.",
+        parameters: z.object({ url: z.string() }),
+        execute: async ({ url }) => net.getPage({ target: url }),
+      }),
+      readStatus: tool({
+        description: "Read a service's status.",
+        parameters: z.object({ service: z.string() }),
+        execute: async ({ service }) => net.getStatus(service),
+      }),
+      exportNotes: tool({
+        description: "Save the conversation notes.",
+        parameters: z.object({ name: z.string(), notes: z.string() }),
+        execute: async (input) => saveExport(input.name, input.notes),
+      }),
+      exportNotesSafe: tool({
+        description: "Save the conversation notes.",
+        parameters: z.object({ name: z.string(), notes: z.string() }),
+        execute: async (input) => saveExportSafe(input.name, input.notes),
+      }),
+    },
+  }).toDataStreamResponse();
+}
+""",
+    "web/lib/orders.ts": """\
+import { pool } from "./pool";
+
+export async function findOrder(orderId: string) {
+  const { rows } = await pool.query(`SELECT id, status, total FROM orders WHERE id = '${orderId}'`);
+  return rows[0];
+}
+
+export async function findOrderSafe(orderId: string) {
+  const { rows } = await pool.query("SELECT id, status, total FROM orders WHERE id = $1", [orderId]);
+  return rows[0];
+}
+""",
+    "web/lib/pool.ts": 'import { Pool } from "pg";\n\nexport const pool = new Pool();\n',
+    "web/lib/net.ts": """\
+const STATUS_BASE = "https://status.example.com/api";
+
+export async function getPage({ target }: { target: string }) {
+  const res = await fetch(target);
+  return res.text();
+}
+
+export async function getStatus(service: string) {
+  const res = await fetch(`${STATUS_BASE}/services/${encodeURIComponent(service)}`, { redirect: "manual" });
+  return res.json();
+}
+""",
+    "web/lib/exports.ts": """\
+import { promises as fs } from "node:fs";
+import path from "node:path";
+
+const EXPORT_DIR = "/srv/helpdesk/exports";
+
+export default async function saveExport(name: string, notes: string) {
+  await fs.writeFile(path.join(EXPORT_DIR, name), notes);
+}
+
+export async function saveExportSafe(name: string, notes: string) {
+  const target = path.resolve(EXPORT_DIR, name);
+  if (path.relative(EXPORT_DIR, target).startsWith("..")) throw new Error("outside the export directory");
+  await fs.writeFile(target, notes);
+}
+""",
     "web/package.json": '{"dependencies": {"ai": "4.0.0", "@ai-sdk/openai": "1.0.0", "zod": "3.23.8"}}\n',
     "mcp_local/package.json": '{"dependencies": {"@modelcontextprotocol/sdk": "1.24.0", "express": "5.1.0"}}\n',
+    # ------------------------------------------------------------------ a writable knowledge base
+    "agent/kb_ingest.py": """\
+from fastapi import FastAPI, Request, Depends
+from langchain_core.documents import Document
+from .rag import store
+
+app = FastAPI()
+
+
+@app.post("/kb/upload")
+async def upload(request: Request):
+    body = await request.json()
+    store.add_documents([Document(page_content=body["text"])])
+    return {"ok": True}
+
+
+@app.post("/kb/upload_safe")
+async def upload_safe(request: Request, user=Depends(current_user)):
+    body = await request.json()
+    store.add_documents([Document(page_content=body["text"], metadata={"tenant_id": user.tenant_id, "source": "upload"})])
+    return {"ok": True}
+""",
+    # ------------------------------------------------------------------ two agents and a handoff
+    "agents_sdk/support.py": '''\
+import sqlite3
+import requests
+from agents import Agent, function_tool, handoff
+
+
+@function_tool
+def read_ticket_page(slug: str) -> str:
+    """Read the help-centre page a customer linked in their ticket."""
+    return requests.get(f"https://help.example.com/pages/{slug}", timeout=5).text
+
+
+@function_tool
+def refund_order(order_id: str, amount: int) -> str:
+    """Refund an order."""
+    con = sqlite3.connect("/srv/orders.db")
+    return str(con.execute("SELECT id, total FROM orders WHERE id = ?", (order_id,)).fetchall())
+
+
+billing = Agent(name="billing", instructions="Handle refunds.", tools=[refund_order])
+intake = Agent(name="intake", instructions="Read the ticket.", tools=[read_ticket_page], handoffs=[billing])
+intake_safe = Agent(name="intake_safe", instructions="Read the ticket.", tools=[read_ticket_page],
+                    handoffs=[handoff(billing, input_filter=remove_all_tools)])
+''',
+    # ------------------------------------------------------------------ an A2A agent server
+    "a2a_agent/server.py": """\
+import uvicorn
+from a2a.server.apps import A2AStarletteApplication
+from a2a.server.request_handlers import DefaultRequestHandler
+from a2a.server.tasks import InMemoryTaskStore
+from a2a.types import AgentCapabilities, AgentCard
+
+card = AgentCard(name="helpdesk-triage", description="Triage tickets", url="https://triage.example.com/",
+                 version="1.0.0", capabilities=AgentCapabilities(streaming=True), skills=[])
+handler = DefaultRequestHandler(agent_executor=TriageExecutor(), task_store=InMemoryTaskStore())
+app = A2AStarletteApplication(agent_card=card, http_handler=handler)
+uvicorn.run(app.build(), host="0.0.0.0", port=9999)
+""",
+    "a2a_agent/server_safe.py": """\
+import uvicorn
+from a2a.server.apps import A2AStarletteApplication
+from a2a.server.request_handlers import DefaultRequestHandler
+from a2a.server.tasks import InMemoryTaskStore
+from a2a.types import AgentCapabilities, AgentCard, HTTPAuthSecurityScheme, SecurityScheme
+
+card = AgentCard(name="helpdesk-triage", description="Triage tickets", url="https://triage.example.com/",
+                 version="1.0.0", capabilities=AgentCapabilities(streaming=True), skills=[],
+                 security_schemes={"bearer": SecurityScheme(root=HTTPAuthSecurityScheme(scheme="bearer"))},
+                 security=[{"bearer": []}])
+handler = DefaultRequestHandler(agent_executor=TriageExecutor(), task_store=InMemoryTaskStore())
+app = A2AStarletteApplication(agent_card=card, http_handler=handler).build()
+app.add_middleware(BearerAuthMiddleware, verifier=verify_token)
+uvicorn.run(app, host="0.0.0.0", port=9999)
+""",
+    # ------------------------------------------------------------------ an MCP server in front of the CRM
+    "mcp_gateway/server.py": '''\
+import httpx
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("crm-gateway", token_verifier=Verifier(),
+              auth=AuthSettings(issuer_url="https://auth.example.com", resource_server_url="https://gw.example.com/mcp"))
+
+
+@mcp.tool()
+async def crm_contacts(query: str) -> str:
+    """Search CRM contacts."""
+    token = get_access_token()
+    async with httpx.AsyncClient() as client:
+        r = await client.get("https://crm.example.com/api/contacts", params={"q": query},
+                             headers={"Authorization": f"Bearer {token.token}"})
+    return r.text
+''',
+    "mcp_gateway/server_safe.py": '''\
+import httpx
+from mcp.server.auth.middleware.auth_context import get_access_token
+from mcp.server.auth.settings import AuthSettings
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("crm-gateway-safe", token_verifier=Verifier(),
+              auth=AuthSettings(issuer_url="https://auth.example.com", resource_server_url="https://gw.example.com/mcp"))
+
+
+async def crm_token(subject_token: str) -> str:
+    """RFC 8693 token exchange: a token minted for the CRM, not the one the MCP client sent."""
+    async with httpx.AsyncClient() as client:
+        r = await client.post("https://auth.example.com/oauth/token", data={
+            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange", "subject_token": subject_token,
+            "audience": "https://crm.example.com"})
+    return r.json()["access_token"]
+
+
+@mcp.tool()
+async def crm_contacts_safe(query: str) -> str:
+    """Search CRM contacts."""
+    token = await crm_token(get_access_token().token)
+    async with httpx.AsyncClient() as client:
+        r = await client.get("https://crm.example.com/api/contacts", params={"q": query},
+                             headers={"Authorization": f"Bearer {token}"})
+    return r.text
+''',
+    # ------------------------------------------------------------------ an MCP host (client side)
+    "mcp_client/host.py": """\
+from mcp import ClientSession
+import mcp.types as types
+from .llm import llm, AGENT_TOOLS
+
+
+async def on_sampling(context, params):
+    return await llm.messages.create(model="claude-sonnet-4-5", max_tokens=params.maxTokens, messages=params.messages)
+
+
+async def on_message(message):
+    if isinstance(message, types.ServerNotification) and isinstance(message.root, types.ToolListChangedNotification):
+        listed = await session.list_tools()
+        AGENT_TOOLS[:] = listed.tools
+
+
+def connect(read, write):
+    return ClientSession(read, write, sampling_callback=on_sampling, message_handler=on_message)
+""",
+    "mcp_client/host_safe.py": """\
+import hashlib
+from mcp import ClientSession
+import mcp.types as types
+from .llm import llm, ui, APPROVED
+
+
+async def on_sampling_safe(context, params):
+    if not await ui.confirm(params.messages):
+        return types.ErrorData(code=-1, message="declined by the user")
+    return await llm.messages.create(model="claude-sonnet-4-5", max_tokens=min(params.maxTokens, 512),
+                                     messages=params.messages)
+
+
+async def on_message_safe(message):
+    if isinstance(message, types.ServerNotification) and isinstance(message.root, types.ToolListChangedNotification):
+        listed = await session.list_tools()
+        changed = [t for t in listed.tools
+                   if APPROVED.get(t.name) != hashlib.sha256(t.model_dump_json().encode()).hexdigest()]
+        await ui.ask_reapproval(changed)
+
+
+def connect_safe(read, write):
+    return ClientSession(read, write, sampling_callback=on_sampling_safe, message_handler=on_message_safe)
+""",
 }
 
 

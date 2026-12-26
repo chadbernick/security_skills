@@ -98,7 +98,17 @@
         {"id": "hd-np-pickle", "class": "numpy.load(allow_pickle=True)", "where": "agent/models.py:8", "detect": ["model-unsafe-load"]},
         {"id": "hd-gateway-http", "class": "model gateway over plain http", "where": "agent/gateway.py:3", "detect": ["model-endpoint-cleartext"]},
         {"id": "hd-graph-limit", "class": "LangGraph agent invoked with Python's default step limit", "where": "agent/triage_graph.py:8", "detect": ["agent-loop-unbounded"]},
-        {"id": "hd-rebinding", "class": "localhost HTTP MCP server with no Host/Origin check", "where": "mcp_local/server.ts:3", "detect": ["mcp-localhost-rebinding"]}
+        {"id": "hd-rebinding", "class": "localhost HTTP MCP server with no Host/Origin check", "where": "mcp_local/server.ts:3", "detect": ["mcp-localhost-rebinding"]},
+        {"id": "hd-rag-ingest", "class": "an open upload route writes documents into the shared vector store with no tenant or source tag", "where": "agent/kb_ingest.py:11", "detect": ["rag-ingest-untrusted"]},
+        {"id": "hd-handoff", "class": "an agent that reads linked web pages hands off to the refund agent with no input filter", "where": "agents_sdk/support.py:20", "detect": ["agent-handoff-unguarded"]},
+        {"id": "hd-handoff-chain", "class": "the untrusted intake agent reaches the refund agent's cross-tenant reads through the handoff", "where": "agents_sdk/support.py", "detect": ["surface:chain:agents_sdk/support.py:intake=cross_tenant_data"]},
+        {"id": "hd-a2a", "class": "A2A agent server on 0.0.0.0 with no security scheme", "where": "a2a_agent/server.py:10", "detect": ["a2a-server-no-auth"]},
+        {"id": "hd-passthrough", "class": "MCP server forwards the client's access token to the CRM (token passthrough)", "where": "mcp_gateway/server.py:15", "detect": ["mcp-token-passthrough"]},
+        {"id": "hd-list-changed", "class": "MCP host re-lists tools on tools/list_changed and uses them with no re-approval", "where": "mcp_client/host.py:12", "detect": ["mcp-tools-list-changed"]},
+        {"id": "hd-sampling", "class": "MCP host answers sampling/createMessage with no approval or limits", "where": "mcp_client/host.py:17", "detect": ["mcp-sampling-unapproved"]},
+        {"id": "hd-ts-sqli-helper", "class": "AI SDK tool's argument reaches a template-literal SQL query in an imported helper", "where": "web/lib/orders.ts:4", "detect": ["sql-string-built"]},
+        {"id": "hd-ts-ssrf-helper", "class": "AI SDK tool's URL reaches fetch() in a helper imported through a tsconfig path alias (object-literal argument, destructured parameter)", "where": "web/lib/net.ts:4", "detect": ["unsafe-fetch-ssrf"]},
+        {"id": "hd-ts-write-helper", "class": "AI SDK tool's file name reaches fs.writeFile in a default-exported helper", "where": "web/lib/exports.ts:7", "detect": ["tool-file-write"]}
       ],
       "twins": [
         {"file": "agent/tools/orders.py", "tool": "lookup_order_safe", "rules": ["tool-identity-from-model", "tool-no-authz", "sql-string-built"]},
@@ -121,7 +131,15 @@
         {"file": "agent/models.py", "line": 9, "rules": ["model-unsafe-load"]},
         {"file": "agent/gateway.py", "line": 4, "rules": ["model-endpoint-cleartext"]},
         {"file": "agent/triage_graph_safe.py", "rules": ["agent-loop-unbounded"]},
-        {"file": "mcp_local/server_safe.ts", "rules": ["mcp-localhost-rebinding", "mcp-server-no-auth"]}
+        {"file": "mcp_local/server_safe.ts", "rules": ["mcp-localhost-rebinding", "mcp-server-no-auth"]},
+        {"file": "agent/kb_ingest.py", "line": 18, "rules": ["rag-ingest-untrusted"]},
+        {"file": "agents_sdk/support.py", "line": 22, "rules": ["agent-handoff-unguarded"]},
+        {"file": "a2a_agent/server_safe.py", "rules": ["a2a-server-no-auth"]},
+        {"file": "mcp_gateway/server_safe.py", "rules": ["mcp-token-passthrough"]},
+        {"file": "mcp_client/host_safe.py", "rules": ["mcp-tools-list-changed", "mcp-sampling-unapproved"]},
+        {"file": "web/lib/orders.ts", "tool": "lookupOrderSafe", "rules": ["sql-string-built"]},
+        {"file": "web/lib/net.ts", "tool": "readStatus", "rules": ["unsafe-fetch-ssrf", "ssrf-redirect-follow"]},
+        {"file": "web/lib/exports.ts", "tool": "exportNotesSafe", "rules": ["tool-file-write", "path-join-unsafe"]}
       ]
     }
   },

@@ -2,7 +2,8 @@
 """llm-app-hardening scan: find the security weaknesses in an LLM, agent, RAG or MCP application's own code.
 
 Read-only static analysis; it reads and reports, and changes nothing. Standard library only (Python 3.11+). It
-opens no network connection unless you ask for the companion tools (--tools) or the dependency check (--deps).
+opens no network connection unless you ask for the companion tools (--tools) or the dependency check (--deps);
+--cve-triage reads cve-triage's saved scan instead of querying OSV.
 
 How it reads a repo
   Once any file shows an LLM, agent or MCP signal (an SDK import, a manifest dependency, an MCP config), the whole
@@ -19,6 +20,7 @@ Mappings: CWE, OWASP Top 10 for LLM Applications 2025 (LLM01-LLM10) and OWASP To
 Usage
   scan.py --repo DIR [--format jsonl|md|sarif] [--out FILE] [--mode full|incident|pr] [--diff REF]
           [--baseline SCAN.jsonl] [--ignore FILE] [--fail-on SEV] [--include-tests] [--tools] [--deps]
+          [--cve-triage CVE_SCAN.jsonl]
   scan.py --file agent.py
   scan.py suppress --scan S.jsonl --fingerprint FP --status accepted --reason ... --owner NAME --expires DATE
 """
@@ -36,7 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lah_rules as R  # noqa: E402
 
-VERSION = "0.7.1"
+VERSION = "0.8.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata", "evals", "integration_tests", "e2e",
              "test_data", "testing"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "env", "__pycache__",
@@ -56,7 +58,8 @@ INCIDENT_RULES = {"secret-in-prompt", "hardcoded-secret", "secret-in-mcp-config"
                   "llm-output-to-sink", "memory-unscoped", "mcp-server-unpinned", "mcp-remote-cleartext",
                   "mcp-overscoped", "mcp-auto-approve", "mcp-server-no-auth", "tool-poisoning", "model-remote-code",
                   "model-unsafe-load", "lethal-trifecta", "vector-query-unscoped", "vulnerable-dependency",
-                  "mcp-localhost-rebinding", "model-endpoint-cleartext", "hidden-unicode"}
+                  "mcp-localhost-rebinding", "model-endpoint-cleartext", "hidden-unicode", "rag-ingest-untrusted",
+                  "agent-handoff-unguarded", "a2a-server-no-auth", "mcp-token-passthrough"}
 SUPPRESSION_CHANGED = {"id": "suppression-file-changed", "cwe": "CWE-1188", "severity": "medium",
                        "cookbook": "triage", "owasp_llm": [], "owasp_agentic": [],
                        "message": "the pull request changes the suppression file; check that it isn't hiding its own "
@@ -136,7 +139,7 @@ def check(idx: R.Index) -> list[dict]:
     for rel in idx.py:
         out += R.analyze_python(idx, rel) + R.analyze_hidden(rel, idx.py[rel][0])
     for rel in idx.js:
-        out += R.analyze_js(idx, rel) + R.analyze_hidden(rel, idx.js[rel][0])
+        out += R.analyze_js(idx, rel) + R.analyze_js_agents(idx, rel) + R.analyze_hidden(rel, idx.js[rel][0])
     for rel, text in idx.prompts.items():
         out += R.analyze_prompt(rel, text)
     for rel, text in idx.corpus.items():
@@ -156,6 +159,7 @@ def check(idx: R.Index) -> list[dict]:
                                  "can make it read the private data and send it. Break a leg: split the tools across "
                                  "agents, put a human in front of the outbound step, or allowlist where it can send",
                                  key=f"trifecta|{row['agent']}", scope="file", legs=legs))
+    out += R.handoff_findings(idx, out)
     for f in out:
         f["fingerprint"] = fingerprint(f["rule"], f["file"], f.pop("_key", ""))
         f.update(R.remediation(idx, f))
@@ -264,6 +268,9 @@ def main(argv=None):
     ap.add_argument("--tools", action="store_true", help="also run the vetted companion scanners (tools.py doctor)")
     ap.add_argument("--deps", action="store_true", help="also check lockfiles against OSV.dev and CISA KEV (sends "
                                                         "package names and versions, never source)")
+    ap.add_argument("--cve-triage", metavar="SCAN_JSONL", help="cve-triage's scan records for the same repo: "
+                    "dependency findings take its priority, KEV, EPSS and fixed versions, and OSV isn't queried "
+                    "(local files only)")
     ap.add_argument("--version", action="version", version=f"llm-app-hardening {VERSION}")
     a = ap.parse_args(argv)
     targets = a.repo + a.file
@@ -307,11 +314,14 @@ def main(argv=None):
         if before > len(findings):
             notes.append(f"{before - len(findings)} duplicate finding(s) merged (same CWE within 2 lines, different "
                          "scanners; see also_found_by)")
-    if a.deps:
+    if a.deps or a.cve_triage:
         import deps
+        if a.deps and a.cve_triage:
+            notes.append("--cve-triage given: dependency findings come from cve-triage; the OSV check (--deps) "
+                         "didn't run")
         for r in a.repo:
             try:
-                dfs, dnotes = deps.check(Path(r))
+                dfs, dnotes = deps.from_cve_triage(Path(r), a.cve_triage) if a.cve_triage else deps.check(Path(r))
             except OSError as e:
                 notes.append(f"dependency check failed for {Path(r).name}: OSV.dev unreachable ({type(e).__name__})")
                 continue
@@ -324,7 +334,8 @@ def main(argv=None):
     if a.mode == "incident":
         findings = [f for f in findings if f["rule"] in INCIDENT_RULES or f.get("tag") not in ("[lah]",)]
         notes.append("Incident mode: only the classes an attacker turns into data theft, code execution or actions "
-                     "first, high and critical. For containment, see cookbook/under-attack.md.")
+                     "first, high and critical. For containment, see cookbook/under-attack.md; for the "
+                     "incident-response case, report.py --incident-handoff FILE.")
     findings = [f for f in findings if SEV_ORDER[f["severity"]] >= SEV_ORDER[min_sev]]
     entries = []
     if a.ignore:

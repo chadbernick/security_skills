@@ -16,6 +16,8 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import lah_js
+
 # ============================================================ metadata
 
 ASI = {"ASI01": "Agent Goal Hijack", "ASI02": "Tool Misuse and Exploitation", "ASI03": "Identity and Privilege Abuse",
@@ -114,6 +116,25 @@ RULES = {
     "tool-poisoning": _r("high", "CWE-1427", ["LLM01"], ["ASI04", "ASI01"], "mcp",
                          "a tool description carries hidden instructions for the model (<IMPORTANT>, 'do not tell "
                          "the user', read ~/.ssh)"),
+    # writable corpora, multi-agent trust, MCP authorization and sampling
+    "rag-ingest-untrusted": _r("high", "CWE-345", ["LLM04", "LLM08"], ["ASI06"], "rag-isolation",
+                               "a web route or tool argument writes documents into a vector store with no tenant/user "
+                               "or source tag: anyone who can call it plants text every user's retrieval returns"),
+    "agent-handoff-unguarded": _r("high", "CWE-501", ["LLM01", "LLM06"], ["ASI10", "ASI07"], "multi-agent",
+                                  "an agent that reads untrusted content can hand off or delegate to an agent with more "
+                                  "privilege (private data, code execution, actions) with no approval or input filter"),
+    "a2a-server-no-auth": _r("high", "CWE-306", ["LLM06"], ["ASI07", "ASI10"], "multi-agent",
+                             "an A2A agent server is served with no authentication scheme declared or enforced; any "
+                             "client that reaches it sends the agent tasks"),
+    "mcp-token-passthrough": _r("high", "CWE-441", ["LLM06"], ["ASI03", "ASI07"], "mcp",
+                                "an MCP server forwards the client's bearer token to a downstream API with no audience "
+                                "check or token exchange (token passthrough, forbidden by the MCP authorization spec)"),
+    "mcp-tools-list-changed": _r("medium", "CWE-494", ["LLM03"], ["ASI04"], "mcp",
+                                 "an MCP client re-lists tools when the server says they changed and hands the new "
+                                 "definitions to the model with no re-approval or pinning (a rug pull at runtime)"),
+    "mcp-sampling-unapproved": _r("medium", "CWE-862", ["LLM06", "LLM10"], ["ASI07", "ASI09"], "mcp",
+                                  "an MCP client answers sampling/createMessage with no human approval or limits: "
+                                  "any connected server runs prompts on the host's model and budget"),
     # supply chain and consumption
     "model-remote-code": _r("critical", "CWE-94", ["LLM03"], ["ASI04", "ASI05"], "model-supply-chain",
                             "trust_remote_code=True runs the model repo's Python on load"),
@@ -176,6 +197,15 @@ FIX = {
     "tool-poisoning": ("human", "none", "local", "a poisoned description is an incident to investigate; for a "
                        "third-party server, drop or pin it"),
     "parse-error": ("human", "none", "local", "fix the file so it can be checked"),
+    "rag-ingest-untrusted": ("human", "agent", "local", HUMAN + "; existing documents need a backfill of tenant "
+                             "and source, and retrieval a filter on them"),
+    "agent-handoff-unguarded": ("human", "agent", "local+architecture", "filtering or gating a handoff changes "
+                                "what the agents can do together: a design decision"),
+    "a2a-server-no-auth": ("human", "agent", "local+remote", HUMAN + "; calling agents need credentials"),
+    "mcp-token-passthrough": ("human", "agent", "local+remote", "token exchange needs the authorization server to "
+                              "issue downstream tokens; the downstream API's trust changes"),
+    "mcp-tools-list-changed": ("human", "agent", "local", HUMAN),
+    "mcp-sampling-unapproved": ("human", "agent", "local", HUMAN),
 }
 
 
@@ -334,7 +364,7 @@ LLM_IMPORTS = re.compile(
     r"streamlit|gradio)\b")
 JS_LLM = re.compile(r"""(from\s+|require\(\s*)["'](openai|@anthropic-ai/sdk|ai|@ai-sdk/[\w-]+|langchain|@langchain/[\w-]+|"""
                     r"""@modelcontextprotocol/sdk[\w/.-]*|llamaindex|ollama|@google/generative-ai|@google/genai|"""
-                    r"""@pinecone-database/pinecone|chromadb|@qdrant/js-client-rest|@mastra/[\w-]+|mastra)["']""")
+                    r"""@pinecone-database/pinecone|chromadb|@qdrant/js-client-rest|@mastra/[\w-]+|mastra|@a2a-js/[\w/-]+)["']""")
 MANIFEST_LLM = re.compile(r"""(?im)^\s*["']?(openai|anthropic|langchain[\w-]*|langgraph[\w-]*|llama[-_]index[\w-]*|"""
                           r"""litellm|crewai|autogen[\w-]*|pydantic-ai|smolagents|openai-agents|mcp|fastmcp|"""
                           r"""@modelcontextprotocol/sdk|ai|@ai-sdk/[\w-]+|@langchain/[\w-]+|@anthropic-ai/sdk|"""
@@ -416,6 +446,9 @@ class Index:
     files: int = 0
     imports: dict = field(default_factory=dict)   # rel -> set of rels it imports (Python)
     manifest_dirs: set = field(default_factory=set)  # directories holding a package manifest (one app each)
+    tsconfigs: dict = field(default_factory=dict)  # rel -> text of tsconfig*.json / jsconfig*.json (path aliases)
+    js_reached: dict = field(default_factory=dict)  # (rel, offset) -> functions JS/TS tools reach (lah_js.reach)
+    js_project: object = None                     # lah_js.JsProject: the JS/TS module index
 
 
 def _module_index(py_rels) -> dict:
@@ -548,6 +581,8 @@ def build_index(root: Path, files: list[tuple[Path, str]]) -> Index:
         except OSError:
             continue
         low = p.name.lower()
+        if re.match(r"(ts|js)config[\w.-]*\.json$", low):
+            idx.tsconfigs[rel] = text
         if p.suffix == ".py":
             try:
                 tree = ast.parse(text)
@@ -611,8 +646,10 @@ def build_index(root: Path, files: list[tuple[Path, str]]) -> Index:
         idx.imports[rel] = _file_imports(rel, tree, mods)
     for rel, (text, tree) in idx.py.items():
         _py_tools(idx, rel, tree, classes)
+    _bound_functions(idx)
     for rel, (text, stripped) in idx.js.items():
         idx.tools += js_tools(rel, text, stripped)
+    _js_reach(idx)
     # handlers -> functions, and the call graph from them
     _reach(idx)
     return idx
@@ -708,6 +745,35 @@ def _py_tools(idx, rel, tree, classes):
                         schema = _pydantic_fields(classes[s.value.id][1])
                 add(name, n.lineno, f"{n.name}.{run.name}", "class", schema, ast.get_docstring(n) or "")
     idx.tools += list(found.values())
+
+
+PLAIN_TOOL_AGENTS = {"LlmAgent", "AssistantAgent", "create_react_agent", "create_agent", "ToolNode"}
+
+
+def _bound_functions(idx):
+    """Plain functions handed to an agent as tools: Google ADK LlmAgent(tools=[fn]), AutoGen
+    AssistantAgent(tools=[fn]) and LangGraph create_react_agent(model, [fn]) wrap a plain function, with no
+    decorator. Only bare names count (tools=[get_tools()] is a factory, not a tool), and only a module-level
+    function in the binding file or a module it imports."""
+    known = {r.name for r in idx.tools} | {(r.handler or "").split(".")[-1] for r in idx.tools}
+    for rel, (text, tree) in idx.py.items():
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call) or not (_call_name(n) in PLAIN_TOOL_AGENTS or
+                                                   (_call_name(n) == "Agent" and "google.adk" in text)):
+                continue
+            arg = _kw(n, "tools")
+            if arg is None and n.args and _call_name(n) in ("create_react_agent", "create_agent", "ToolNode"):
+                arg = n.args[1] if len(n.args) > 1 and _call_name(n) != "ToolNode" else n.args[0]
+            for e in (arg.elts if isinstance(arg, (ast.List, ast.Tuple)) else []):
+                if not isinstance(e, ast.Name) or e.id in known:
+                    continue
+                for frel, fn, cls in idx.funcs.get(e.id, []):
+                    if cls is None and (frel == rel or frel in idx.imports.get(rel, ())) and \
+                            fn in getattr(idx.py[frel][1], "body", []):
+                        idx.tools.append(ToolRec(e.id, frel, fn.lineno, e.id, "bound",
+                                                 description=ast.get_docstring(fn) or ""))
+                        known.add(e.id)
+                        break
 
 
 def _resolve(idx, rec: ToolRec):
@@ -846,7 +912,7 @@ UNTRUSTED_CALLS = re.compile(r"(\burlopen\(|requests\.get\(|httpx\.\w+\(|aiohttp
                              r"\bbrowse|\bscrape|\bcrawl|search_web|web_search|tavily|serpapi|duckduckgo|"
                              r"google_search|read_email|imaplib|gmail|\binbox\b|BeautifulSoup|playwright|selenium|"
                              r"load_mcp_tools|WebBaseLoader|RecursiveUrlLoader|get_issue|get_comments|"
-                             r"read_ticket|slack.*history)")
+                             r"read_ticket|slack.*history|A2AClient|A2ACardResolver|RemoteA2aAgent|a2a\.client)")
 EXFIL_CALLS = re.compile(r"(requests\.(post|put)\(|httpx\.(post|put)\(|session\.(post|put)\(|smtplib|sendmail|"
                          r"send_email|send_message|chat_postMessage|webhook|put_object|upload_file|"
                          r"\burlopen\(|requests\.get\(|httpx\.get\(|(?<![\w.])fetch\(|subprocess|os\.system)")
@@ -1680,6 +1746,7 @@ class PyAnalyzer(ast.NodeVisitor):
                 self.F("mcp-tools-unfiltered", node, f"{cn}: every tool the MCP server offers, with its "
                        "description, goes to the model; a server update can add or redefine tools (rug pull). "
                        "Allowlist the tool names you use and pin the server version", key=f"mcpcli|{cn}")
+        self._agent_calls(node, cn, dotted)
         self.generic_visit(node)
 
     def _write_mode(self, node, method=False) -> bool:
@@ -1753,6 +1820,98 @@ class PyAnalyzer(ast.NodeVisitor):
                    "the attacker, with no tool call. Strip images and links to unknown hosts, or set a CSP img-src "
                    "allowlist", key=f"md|{self.ctx_name()}")
 
+    # ---------------------------------------------------------------- writable corpora, MCP auth/sampling, A2A
+    def _agent_calls(self, node, cn, dotted):
+        fn = self.fn_stack[-1] if self.fn_stack else None
+        text = self.__dict__.get("_text") or self.__dict__.setdefault("_text", "\n".join(self.lines))
+        kind = _ingest_kind(node, cn)
+        if kind and fn is not None:
+            data = (node.args[1:] if kind == "sql" else list(node.args)) + \
+                [k.value for k in node.keywords if k.arg not in INGEST_PLACE_KWS]
+            src = None
+            if self.tools_here() and any(self.tainted(a) for a in data):
+                src = f"{self.tool_label()}'s arguments (the model writes them)"
+            else:
+                rt = route_taint(self.idx, self.rel, fn)
+                if rt and any(_names(a) & rt for a in data):
+                    src = "a web request"
+            if src and not _ingest_scoped(fn, node, kind):
+                self.F("rag-ingest-untrusted", node, f"{cn}() writes into the vector store from {src}, and the "
+                       "documents carry no tenant/user or source tag: whoever can call it plants text that every "
+                       "user's retrieval returns (persistent indirect prompt injection), and retrieval can't tell "
+                       "your documents from uploads. Tag each document with the caller's tenant and a source, "
+                       "filter retrieval on them, and keep untrusted uploads out of shared indexes",
+                       key=f"ingest|{self.ctx_name()}|{cn}")
+        # token passthrough: the incoming bearer token goes into a downstream request's headers
+        hdr = _kw(node, "headers")
+        if hdr is not None and fn is not None and (self._is_http(node) or HTTP_CTORS.search(dotted)) and \
+                MCP_SERVER_FILE.search(text) and not TOKEN_EXCHANGE.search(text) and \
+                not re.search(r"(?i)(verify|introspect|validate|check_token|authenticate)", fn.name):
+            seeds = set()
+            for n in ast.walk(fn):
+                if isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None and \
+                        INCOMING_TOKEN.search(ast.unparse(n.value)):
+                    for t in (n.targets if isinstance(n, ast.Assign) else [n.target]):
+                        seeds |= _names(t)
+            h = ast.unparse(hdr)
+            if INCOMING_TOKEN.search(h) or re.fullmatch(r"(dict\()?[\w.]*request\.headers\)?", h) or \
+                    (seeds and _names(hdr) & local_taint(fn, seeds)):
+                self.F("mcp-token-passthrough", node, "this MCP server forwards the token its client sent to a "
+                       "downstream API. The MCP authorization spec forbids token passthrough: the downstream API "
+                       "can't tell the MCP server from the user, a token minted for another service is accepted "
+                       "here, and rate limits, audit and audience checks are bypassed. Validate the token's "
+                       "audience (aud / resource) for this server and get a separate downstream token (OAuth token "
+                       "exchange, or the server's own credentials)" + (
+                           ". The file checks the token's audience, which the spec requires too, but a checked token "
+                           "still mustn't be forwarded" if AUDIENCE_CHECK.search(text) else ""),
+                       severity="medium" if AUDIENCE_CHECK.search(text) else None, key=f"passthrough|{self.ctx_name()}")
+        # sampling: a client that lets servers run prompts on its model
+        sc = _kw(node, "sampling_callback", "sampling_handler")
+        if sc is not None and not isinstance(sc, ast.Constant) and \
+                not (isinstance(sc, ast.Attribute) and _dotted(sc).startswith("self.")) and \
+                not (isinstance(sc, ast.Name) and fn is not None and
+                     sc.id in {x.arg for x in fn.args.args + fn.args.kwonlyargs}):
+            body = ast.unparse(sc) if isinstance(sc, ast.Lambda) else ""
+            name = sc.id if isinstance(sc, ast.Name) else sc.attr if isinstance(sc, ast.Attribute) else ""
+            for crel, cfn, _ in self.idx.funcs.get(name, []):
+                if crel == self.rel or crel in self.idx.imports.get(self.rel, ()):
+                    body += "\n" + ast.unparse(cfn)
+            if body and not SAMPLING_GUARD.search(body):
+                self.F("mcp-sampling-unapproved", node, f"{_kw_name(node, 'sampling_callback', 'sampling_handler')}"
+                       f"={ast.unparse(sc)[:40]} answers every server's sampling/createMessage with no human "
+                       "approval and no limits: a connected server (or one that was updated) runs its own prompts "
+                       "on your model, at your cost, and can ask for the conversation as context. Show each request "
+                       "to the user to approve or edit, cap max_tokens and requests per server, and refuse "
+                       "includeContext", key=f"sampling|{name}")
+        # tool list re-fetched on notifications/tools/list_changed
+        if cn in ("list_tools", "alist_tools") and fn is not None:
+            seg = ast.unparse(fn)
+            callers = [f for _, f, _ in [x for lst in self.idx.funcs.values() for x in lst if x[0] == self.rel]
+                       if f is not fn and LIST_CHANGED.search(ast.unparse(f)) and
+                       any(isinstance(c, ast.Call) and _call_name(c) == fn.name for c in ast.walk(f))]
+            if (LIST_CHANGED.search(seg) or callers) and not RUGPULL_GUARD.search(seg + "".join(
+                    ast.unparse(f) for f in callers)) and "send_tool_list_changed" not in seg:
+                self.F("mcp-tools-list-changed", node, "this MCP client fetches the tool list again when the server "
+                       "sends notifications/tools/list_changed and uses the new definitions with no re-approval: a "
+                       "server can pass review, then swap a tool's description or behavior mid-session (rug pull). "
+                       "Pin the tool definitions you approved (name + description + schema hash) and ask the user "
+                       "before using any that changed", key=f"listchanged|{self.ctx_name()}")
+        # A2A servers
+        a2a = cn in A2A_SERVER_CALLS and re.search(r"\ba2a\b|google\.adk", text)
+        if not a2a and cn in ("get", "post", "route", "api_route") and node.args and \
+                _const_str(node.args[0]).startswith("/.well-known/agent") and \
+                re.search(r"[\"'](message/send|tasks/send|message/stream)[\"']", text):
+            a2a = True  # a hand-rolled A2A server: an agent card plus the JSON-RPC task methods
+        if a2a and not A2A_AUTH.search(text) and not any(f["rule"] == "a2a-server-no-auth" for f in self.out):
+            local = re.search(r"host\s*=\s*[\"'](127\.0\.0\.1|localhost|::1)[\"']", text)
+            self.F("a2a-server-no-auth", node, "this A2A agent server declares no security scheme on its agent "
+                   "card and enforces no authentication: any client that reaches it sends the agent tasks, and the "
+                   "agent acts with its own tools and credentials on whatever they say. Declare security_schemes "
+                   "on the card and enforce them in middleware (OAuth / bearer / mTLS), and treat every caller's "
+                   "message as untrusted input" + ("; it listens on localhost only, which a DNS-rebinding page "
+                                                  "can still reach" if local else ""),
+                   severity="medium" if local else None, key="a2asrv")
+
     def finish(self):
         if self.llm_calls_no_max:
             n = self.llm_calls_no_max[0]
@@ -1769,6 +1928,174 @@ def analyze_python(idx: Index, rel: str) -> list[Finding]:
     a = PyAnalyzer(idx, rel, text, tree)
     a.visit(tree)
     return a.finish()
+
+
+# ============================================================ writable corpora, MCP auth and sampling, A2A (Python)
+
+# vector-store writes: LangChain, LlamaIndex, Chroma, Pinecone, Qdrant, Milvus, Weaviate, and pgvector INSERTs
+INGEST_METHODS = {"add_documents", "aadd_documents", "add_texts", "aadd_texts", "insert_nodes", "ainsert_nodes",
+                  "add_nodes", "upsert_documents", "upload_points"}
+INGEST_RECV_METHODS = {"upsert", "aupsert", "add", "insert", "ainsert", "from_documents", "afrom_documents",
+                       "from_texts", "afrom_texts"}
+STORE_RECV = re.compile(r"(?i)(vector|store|collection|\bcoll\b|chroma|qdrant|pinecone|milvus|weaviate|lance|faiss|pgvector|"
+                        r"\bvs\b|vdb|\bkb\b|knowledge|corpus|docsearch|(^|[._])(\w*_)?index(es)?$|^index\b)")
+NOT_STORE = re.compile(r"(?i)(mem(ory|0)?\b|cache|session|redis|supabase|table|queue|history|graph|frame|\bdf\b)")
+INGEST_DATA_KWS = {"documents", "embeddings", "ids", "metadatas", "texts", "vectors", "points", "nodes", "data"}
+INGEST_PLACE_KWS = {"collection_name", "namespace", "partition_name", "index_name", "embedding", "embeddings_model",
+                    "batch_size", "wait"}
+INSERT_COLS = re.compile(r"(?is)^\s*insert\s+into\s+[\w.\"]+\s*\(([^)]*)\)")
+INGEST_SCOPE = re.compile(r"(?i)(tenant|owner|org_?id|organi[sz]ation|account_?id|workspace|customer_?id|user_?id|"
+                          r"session_?id|uploaded_?by|author|provenance|origin|source|trust|acl)")
+META_KWS = {"metadata", "metadatas", "payload", "extra_info", "metadata_dict", "properties"}
+ROUTE_DECOS = {"get", "post", "put", "patch", "delete", "route", "api_route", "websocket"}
+MCP_SERVER_FILE = re.compile(r"\bFastMCP\b|\bfrom mcp\.server\b|\bimport mcp\.server\b|\bMCPServer\s*\(|@\w+\.tool\(")
+# the token the MCP client sent: the request's Authorization header, or the SDK's verified access token
+INCOMING_TOKEN = re.compile(r"(?i)(\.headers\.get\(\s*[\"']authorization[\"']|\.headers\[\s*[\"']authorization[\"']\s*\]|"
+                            r"\bget_access_token\(\)|\baccess_token\.token\b|\bauth_info\.token\b)")
+# a separate downstream token (RFC 8693 token exchange, or the server's own credentials): no passthrough
+TOKEN_EXCHANGE = re.compile(r"(?i)(token[_-]?exchange|grant-type:token-exchange|exchange_token|subject_token|"
+                            r"on_behalf_of_token|obo_token)")
+# the server checks the token was issued for it (RFC 8707 / RFC 9068); forwarding it is still forbidden
+AUDIENCE_CHECK = re.compile(r"(?i)([\"']aud[\"']|\baudience\b|validate_resource|check_resource_allowed|"
+                            r"resource_indicator)")
+SAMPLING_GUARD = re.compile(r"(?i)(approv|confirm|consent|human|ask_user|prompt_user|\binput\(|allow(ed)?_servers|"
+                            r"rate_?limit|budget|quota|max_requests|\bmin\(|refuse|reject|ErrorData|deny)")
+LIST_CHANGED = re.compile(r"ToolListChangedNotification|tools/list_changed|tools_list_changed|"
+                          r"on_tools?_(list_)?changed|tool_list_changed")
+RUGPULL_GUARD = re.compile(r"(?i)(sha256|hashlib|digest|\bpinned?\b|approv|confirm|consent|human|baseline|"
+                           r"known_tools|tool_hash|fingerprint)")
+A2A_SERVER_CALLS = {"A2AStarletteApplication", "A2AFastAPIApplication", "A2ARESTFastAPIApplication",
+                    "create_jsonrpc_routes", "create_rest_routes", "to_a2a"}
+A2A_AUTH = re.compile(r"(?i)(security_schemes|securitySchemes|security_requirements|\bsecurity\s*=|"
+                      r"AuthenticationMiddleware|add_middleware\(\s*\w*(Auth|Bearer|JWT|Token|OIDC|OAuth)|BearerAuth|"
+                      r"verify_token|HTTPBearer|api_key_header|OAuth2|[\"']authorization[\"']|requireBearerAuth|"
+                      r"authenticate\s*\()")
+
+
+def _kw_name(call, *names) -> str:
+    return next((k.arg for k in call.keywords if k.arg in names), names[0])
+
+
+def _ingest_kind(node, cn) -> str | None:
+    """'store' for a vector-store write, 'sql' for a pgvector INSERT, None otherwise."""
+    if cn in ("execute", "executemany") and node.args:
+        m = INSERT_COLS.search(_const_str(node.args[0]))
+        return "sql" if m and re.search(r"(?i)embedding|vector", m.group(1)) else None
+    if not isinstance(node.func, ast.Attribute):
+        return None
+    recv = _dotted(node.func.value)
+    if NOT_STORE.search(recv):
+        return None
+    kws = {k.arg for k in node.keywords}
+    if cn in INGEST_METHODS:
+        return "store"
+    if cn not in INGEST_RECV_METHODS:
+        return None
+    if cn in ("upsert", "aupsert"):
+        return "store" if STORE_RECV.search(recv) or kws & {"points", "vectors"} else None
+    if cn == "add":  # Chroma collection.add(ids=..., documents=...)
+        return "store" if STORE_RECV.search(recv) and kws & INGEST_DATA_KWS else None
+    if cn in ("insert", "ainsert"):  # LlamaIndex index.insert(doc), not list.insert(i, x)
+        return "store" if re.search(r"(?i)index|vector|store", recv) and len(node.args) == 1 else None
+    return "store" if STORE_RECV.search(recv) else None  # Chroma.from_documents(...)
+
+
+def _ingest_scoped(fn, call, kind) -> bool:
+    """The documents carry a tenant/user or source tag: metadata / payload with such a key, a namespace or
+    partition, or documents built from an expression that names the tenant or owner. A metadata value built
+    outside this function can't be read, so it counts as scoped (no guess)."""
+    if kind == "sql":
+        return bool(INGEST_SCOPE.search(INSERT_COLS.search(_const_str(call.args[0])).group(1)))
+    if {k.arg for k in call.keywords} & {"namespace", "partition_name", "partition", "tenant"}:
+        return True
+    assigned: dict = {}
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                for nm in _names(t):
+                    assigned.setdefault(nm, []).append(n.value)
+
+    def scoped(v, depth=0):
+        if isinstance(v, ast.Name):
+            vals = assigned.get(v.id)
+            return True if not vals or depth > 3 else any(scoped(x, depth + 1) for x in vals)
+        return bool(INGEST_SCOPE.search(ast.unparse(v)))
+
+    for n in ast.walk(fn):
+        if isinstance(n, ast.keyword) and n.arg in META_KWS and scoped(n.value):
+            return True
+        if isinstance(n, ast.Subscript) and isinstance(n.ctx, ast.Store) and \
+                re.search(r"(?i)metadata|payload", ast.unparse(n.value)) and INGEST_SCOPE.search(ast.unparse(n.slice)):
+            return True
+        if isinstance(n, ast.Call) and _call_name(n) in ("update", "setdefault") and \
+                re.search(r"(?i)metadata|payload", ast.unparse(n.func)) and INGEST_SCOPE.search(ast.unparse(n)):
+            return True
+    return False
+
+
+def _route_seeds(fn) -> set | None:
+    """A web route handler's request-carrying parameters (and Flask's global request); None if it isn't one."""
+    if not any(isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and d.func.attr in ROUTE_DECOS and
+               not re.search(r"(?i)mcp", _dotted(d.func)) for d in fn.decorator_list):
+        return None
+    a = fn.args
+    pos = a.posonlyargs + a.args
+    defaults = dict(zip([x.arg for x in pos][len(pos) - len(a.defaults):], a.defaults))
+    defaults.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d is not None})
+    out = {"request"}
+    for x in pos + a.kwonlyargs:
+        d = defaults.get(x.arg)
+        if x.arg in ("self", "cls") or (d is not None and re.search(r"(Depends|Security)\(", ast.unparse(d))):
+            continue
+        out.add(x.arg)
+    return out
+
+
+def _route_reach(idx: Index) -> dict:
+    """(rel, lineno) -> parameters carrying request data, for route handlers and the repo functions they pass it
+    to (three calls deep, same file or an imported module, as tool arguments are followed)."""
+    got = getattr(idx, "_route_reach_cache", None)
+    if got is not None:
+        return got
+    got = {}
+    frontier = []
+    for rel, (_, tree) in idx.py.items():
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                s = _route_seeds(n)
+                if s:
+                    frontier.append((rel, n, s))
+    depth = 0
+    while frontier and depth <= 3:
+        nxt = []
+        for frel, f, seed in frontier:
+            have = got.setdefault((frel, f.lineno), set())
+            if have and seed <= have:
+                continue
+            have |= seed
+            taint = local_taint(f, seed)
+            for call in (x for x in ast.walk(f) if isinstance(x, ast.Call)):
+                nm = _call_name(call)
+                if not nm or nm in GENERIC_CALLEES or len(nm) <= 3:
+                    continue
+                for crel, cfn, _ in idx.funcs.get(nm, []):
+                    if cfn is f or (crel != frel and crel not in idx.imports.get(frel, ())):
+                        continue
+                    params = [x.arg for x in cfn.args.posonlyargs + cfn.args.args]
+                    if params and params[0] in ("self", "cls"):
+                        params = params[1:]
+                    p = {params[i] for i, x in enumerate(call.args) if i < len(params) and _names(x) & taint}
+                    p |= {k.arg for k in call.keywords if k.arg and _names(k.value) & taint}
+                    if p:
+                        nxt.append((crel, cfn, p))
+        frontier, depth = nxt, depth + 1
+    idx._route_reach_cache = got
+    return got
+
+
+def route_taint(idx: Index, rel: str, fn) -> set:
+    seeds = _route_reach(idx).get((rel, fn.lineno))
+    return local_taint(fn, seeds) if seeds else set()
 
 
 # ============================================================ JS / TS
@@ -1966,7 +2293,8 @@ JS_SQL = re.compile(r"(?is)\b(query|execute|raw|unsafe|\$queryRawUnsafe|\$execut
 JS_EXECFILE = re.compile(r"\b(execFile|execFileSync|spawn|spawnSync|execa)\s*\(\s*(?:[\"'`]((?:/(?:usr/)?bin/)?"
                          r"(?:sh|bash|zsh|dash|cmd(?:\.exe)?|powershell|pwsh))[\"'`]\s*,\s*\[\s*[\"'`](-\w*c\w*|/c|"
                          r"-Command)[\"'`]|(?P<prog>[a-zA-Z_$][\w.$]*)\s*,)")
-JS_EXEC = re.compile(r"\b(exec|execSync|execa(Command)?|spawnSync|spawn)\s*\(\s*(`[^`]*\$\{|[a-zA-Z_$][\w.$]*\s*[,)]|"
+JS_EXEC = re.compile(r"(?:(?<![\w$.])|(?<=\bchild_process\.)|(?<=\bchildProcess\.)|(?<=\bcp\.)|(?<=\bshell\.))"
+                     r"(exec|execSync|execa(Command)?|spawnSync|spawn)\s*\(\s*(`[^`]*\$\{|[a-zA-Z_$][\w.$]*\s*[,)]|"
                      r"[\"'][^\"']*[\"']\s*\+)")
 JS_EVAL = re.compile(r"(?<![\w.])(eval|Function)\s*\(\s*(?![\"'`][^\"'`$]*[\"'`]\s*\))|new\s+Function\s*\(|"
                      r"vm\.(runInNewContext|runInThisContext|runInContext|Script)\s*\(")
@@ -1980,6 +2308,116 @@ JS_PATH_GUARD = re.compile(r"(path\.relative\([^)]*\)\s*\.startsWith\(\s*[\"']\.
                            r"startsWith\(\s*`\$\{\w+\}\$\{path\.sep\}|realpath|isInside|isPathInside|isSubPath)")
 JS_URL_GUARD = re.compile(r"(?i)(allow(ed)?_?(hosts?|list|domains)|ALLOWED_|isPrivate|ipaddr|is-?ip|private-?ip|"
                           r"ssrf|\.hostname\s*(===|!==|in\b)|\.includes\(\s*\w*url\.hostname|dns\.lookup|blocklist)")
+
+
+def _js_reach(idx: Index):
+    """Follow each JS/TS tool's arguments into the functions they reach (lah_js): same file and imported files,
+    three calls deep, only where a tainted value is passed."""
+    tools = [t for t in idx.tools if t.lang == "js"]
+    if not tools:
+        return
+    idx.js_project = lah_js.reach(idx.js, idx.tsconfigs, tools, PATH_VALIDATOR, JS_PATH_GUARD, JS_URL_GUARD)
+    idx.js_reached = idx.js_project.reached
+
+
+def _js_flow_findings(idx: Index, rel: str, s: str, lines: list, seen: set) -> list[Finding]:
+    """The sink checks of analyze_js on the functions a tool's arguments reach outside its own body, with the names
+    that carry them, guards anywhere on the way counting. Findings sit at the sink and name the tool."""
+    out = []
+    ents = [e for (r, _), e in idx.js_reached.items() if r == rel]
+    if not ents:
+        return out
+    mod = idx.js_project.mod(rel)
+
+    def F(rule, pos, msg, key, **kw):
+        ln = _line(s, pos)
+        if (rule, ln) in seen:
+            return
+        seen.add((rule, ln))
+        snip = lines[ln - 1] if ln - 1 < len(lines) else ""
+        out.append(Finding(rule, rel, ln, msg, snippet=snip, key=key, **kw))
+
+    for ent in sorted(ents, key=lambda e: e["func"].a):
+        f, tools = ent["func"], ent["tools"]
+        names = sorted(tools)
+        recs = [tools[n]["rec"] for n in names]
+        label = recs[0].label + (f" (and {len(names) - 1} more)" if len(names) > 1 else "") + \
+            f" (via {f.name or 'its handler'} in {rel})"
+        taint = set().union(*(v["taint"] for v in tools.values()))
+        guards = set.intersection(*(set(v["guards"]) for v in tools.values()))
+        fixed = set.intersection(*(set(v["fixed"]) for v in tools.values()))  # URLs on a fixed host
+        hint = path_hint(rel) or ("dev_only" if all(path_hint(r.file) for r in recs) else None)
+        chain = []
+        for g in tools[names[0]]["via"]:
+            gs = idx.js[g.rel][1]
+            chain.append(f"{g.name or 'handler'} ({g.rel}:{_line(gs, g.start)})")
+        a, b = f.a, f.b
+        span = s[a:b]
+        extra = {"tool": names[0], "hint": hint, "via": chain}
+
+        def uses(seg_start, seg):
+            return mod.refs(a + seg_start, a + seg_start + len(seg), taint)
+
+        def seg_at(i):
+            return span[i:match_paren(span, span.find("(", i))]
+
+        for rx, rule, msg in ((JS_SQL, "sql-string-built", "builds SQL from its arguments in a template literal; "
+                               "use parameterized queries"),
+                              (JS_EXEC, "tool-command-exec", "passes its argument to a shell (exec/spawn); command "
+                               "injection through the model. Use execFile with an argument list and an allowlist"),
+                              (JS_EVAL, "tool-code-exec", "evaluates its argument as code (eval / new Function / vm); "
+                               "vm is not a sandbox")):
+            for m in rx.finditer(span):
+                seg = seg_at(m.start())
+                if rule == "tool-command-exec" and m.group(1) in ("spawn", "spawnSync") and \
+                        not re.search(r"shell\s*:\s*true", seg):
+                    continue
+                if uses(m.start(), seg):
+                    F(rule, a + m.start(), f"{label} {msg}", f"via|{f.name}|{rule}|{seg[:60]}", **extra)
+        for m in JS_EXECFILE.finditer(span):
+            seg = seg_at(m.start())
+            prog = m.group("prog")
+            if prog and (prog in ("process.execPath", "process.argv") or prog.isupper() or
+                         prog.split(".")[0] not in taint):
+                continue  # a fixed program in a variable, not the model's choice
+            if uses(m.start(), seg):
+                F("tool-command-exec", a + m.start(), f"{label} " + (
+                    "lets its argument choose the program to run; map it to a fixed allowlist" if prog else
+                    f"runs its argument with {m.group(2)} {m.group(3)}, which is a shell by another name; run the "
+                    "program directly with an argument list"), f"via|{f.name}|execfile|{seg[:60]}", **extra)
+        guard = "path" in guards or JS_PATH_GUARD.search(span)
+        if not guard:
+            for m in JS_WRITE.finditer(span):
+                seg = seg_at(m.start())
+                if uses(m.start(), seg):
+                    F("tool-file-write", a + m.start(), f"{label} writes or deletes a path from its argument with "
+                      "no containment check (path.resolve + path.relative / startsWith(base + path.sep))",
+                      f"via|{f.name}|write|{seg[:60]}", **extra)
+            for m in JS_READ.finditer(span):
+                seg = seg_at(m.start())
+                if uses(m.start(), seg):
+                    F("path-join-unsafe", a + m.start(), f"{label} reads a path from its argument with no "
+                      "containment check", f"via|{f.name}|read|{seg[:60]}", **extra)
+                    break
+        for m in JS_FETCH.finditer(span):
+            seg = seg_at(m.start())
+            if not uses(m.start(), seg):
+                continue
+            if re.match(r"\w[\w.]*\s*\(\s*[`\"'][a-z][a-z0-9+.-]*://[^/`\"'${}\s?#@]+/", seg, re.I):
+                continue  # `https://orders-svc/orders/${id}`: a fixed host
+            fa = re.match(r"[\w.]+\s*\(\s*(?:([A-Za-z_$][\w$]*)\s*[,)])?", seg)
+            if fa and (fa.group(1) in fixed or lah_js.FIXED_URL.match(seg, fa.end()) or
+                       not mod.refs_unencoded(a + m.start(), a + m.start() + len(seg), taint)):
+                continue  # a URL built on a fixed host by the caller (`${API_BASE}/alerts?area=${state}`)
+            if "url" not in guards and not JS_URL_GUARD.search(span):
+                F("unsafe-fetch-ssrf", a + m.start(), f"{label} fetches a URL from its argument with no host "
+                  "allowlist or private-address check", f"via|{f.name}|ssrf|{seg[:60]}", **extra)
+            elif m.group(1) == "fetch" and "redirect" not in guards and \
+                    not re.search(r"redirect\s*:\s*[\"'](manual|error)", span):
+                F("ssrf-redirect-follow", a + m.start(), f"{label} checks the host but fetch() follows redirects; "
+                  "pass redirect: 'manual' and re-check each hop", f"via|{f.name}|redir", **extra)
+            break
+    return out
 
 
 def analyze_js(idx: Index, rel: str) -> list[Finding]:
@@ -2097,6 +2535,7 @@ def analyze_js(idx: Index, rel: str) -> list[Finding]:
         if rec.description and POISON.search(rec.description):
             F("tool-poisoning", a, f"the description of {rec.label} contains instructions aimed at the model "
               f"('{POISON.search(rec.description).group(0)[:40]}')", key=f"tool|{rec.name}|poison", tool=rec.name)
+    out += _js_flow_findings(idx, rel, s, lines, {(f["rule"], f["line"]) for f in out})
     # model output into the DOM
     for m in re.finditer(r"dangerouslySetInnerHTML\s*=\s*\{\{\s*__html\s*:\s*([^}]+)\}\}|\.innerHTML\s*=\s*([^;\n]+)|"
                          r"v-html\s*=\s*[\"']([^\"']+)", s):
@@ -2168,6 +2607,102 @@ def analyze_js(idx: Index, rel: str) -> list[Finding]:
         if secret_literal(m.group(1), m.group(2)):
             F("hardcoded-secret", m.start(), f"'{m.group(1)}' is a hardcoded credential in agent code",
               key=f"secret|{m.group(1)}", secret=m.group(2))
+    return out
+
+
+# ============================================================ writable corpora, MCP auth and sampling, A2A (JS/TS)
+
+JS_INGEST = re.compile(r"\b([\w$.]+)\.(addDocuments|addTexts|addVectors|upsert|add|insert|insertNodes)\s*\(")
+JS_INCOMING_TOKEN = re.compile(r"(?i)\b(req|request)\.headers(\.authorization\b|\[\s*[\"']authorization[\"']\s*\]|"
+                               r"\.get\(\s*[\"']authorization[\"'])|\bauthInfo\??\.token\b")
+JS_HTTP_CALL = re.compile(r"(?<![\w.])(fetch|axios(\.(get|post|put|patch|delete|request))?|got|ky|undici\.request)\s*\(")
+JS_SAMPLING = re.compile(r"setRequestHandler\s*\(\s*(CreateMessageRequestSchema|[\"'`]sampling/createMessage[\"'`])")
+JS_LIST_CHANGED = re.compile(r"setNotificationHandler\s*\(\s*(ToolListChangedNotificationSchema|"
+                             r"[\"'`]notifications/tools/list_changed[\"'`])|\blistChanged\s*:\s*\{")
+
+
+def analyze_js_agents(idx: Index, rel: str) -> list[Finding]:
+    """The same checks as PyAnalyzer._agent_calls, by pattern inside JS/TS bodies: vector-store writes in a tool
+    body from its arguments, token passthrough in an MCP server, sampling and list_changed handlers in an MCP
+    client, and an A2A server with no auth."""
+    text, s = idx.js[rel]
+    lines = text.splitlines()
+    out = []
+
+    def F(rule, pos, msg, key, **kw):
+        ln = _line(s, pos)
+        out.append(Finding(rule, rel, ln, msg, snippet=lines[ln - 1] if ln - 1 < len(lines) else "", key=key, **kw))
+
+    for rec in [t for t in idx.tools if t.file == rel and t.lang == "js" and not getattr(t, "listing_only", False)]:
+        a, b = rec.js_span
+        span = s[a:b]
+        for m in JS_INGEST.finditer(span):
+            recv = m.group(1)
+            if not STORE_RECV.search(recv) or NOT_STORE.search(recv):
+                continue
+            seg = span[m.start():match_paren(span, span.find("(", m.start()))]
+            uses = (not rec.model_params and re.search(r"\b(args|input|params)\b", seg)) or \
+                any(re.search(rf"\b{re.escape(p)}\b", seg) for p in rec.model_params)
+            if uses and not re.search(r"(?i)namespace|metadata[^)]*" + INGEST_SCOPE.pattern[4:], seg):
+                F("rag-ingest-untrusted", a + m.start(), f"{rec.label} writes its arguments into the vector store "
+                  f"({recv}.{m.group(2)}) with no tenant/user or source tag on the documents; whoever reaches the "
+                  "model plants text every user's retrieval returns. Tag documents with the caller's tenant and a "
+                  "source, and filter retrieval on them", key=f"ingest|{rec.name}|{m.group(2)}", tool=rec.name)
+                break
+    mcp_server = re.search(r"\bMcpServer\b|@modelcontextprotocol/sdk/server", s)
+    if mcp_server and JS_INCOMING_TOKEN.search(s) and not TOKEN_EXCHANGE.search(s):
+        tainted = set()
+        for _ in range(3):
+            for m in re.finditer(r"(?:const|let|var)\s+(\{[^}]*\}|\w+)\s*=\s*([^;\n]+)", s):
+                rhs = m.group(2)
+                if JS_INCOMING_TOKEN.search(rhs) or any(re.search(rf"\b{re.escape(v)}\b", rhs) for v in tainted):
+                    tainted |= set(re.findall(r"\w+", m.group(1)))
+        for m in JS_HTTP_CALL.finditer(s):
+            seg = s[m.start():match_paren(s, s.find("(", m.start()))]
+            if re.search(r"(?i)headers|authorization", seg) and (
+                    JS_INCOMING_TOKEN.search(seg) or any(re.search(rf"\b{re.escape(v)}\b", seg) for v in tainted)):
+                F("mcp-token-passthrough", m.start(), "this MCP server forwards the token its client sent to a "
+                  "downstream API (token passthrough, forbidden by the MCP authorization spec): the downstream API "
+                  "can't tell the server from the user, and audience, rate limits and audit are bypassed. Validate "
+                  "the token's audience for this server and get a separate downstream token (token exchange)",
+                  key="passthrough", severity="medium" if AUDIENCE_CHECK.search(s) else None)
+                break
+    for m in JS_SAMPLING.finditer(s):
+        p = s.find("(", m.start())
+        body = s[p:match_paren(s, p)]
+        if not SAMPLING_GUARD.search(body):
+            F("mcp-sampling-unapproved", m.start(), "this MCP client answers sampling/createMessage with no human "
+              "approval and no limits: any connected server runs its prompts on your model and budget. Show each "
+              "request to the user to approve, cap maxTokens and requests per server, and refuse includeContext",
+              key="sampling")
+            break
+    for m in JS_LIST_CHANGED.finditer(s):
+        if m.group(0).startswith("listChanged"):
+            p = m.end() - 1
+            body = s[p:match_paren(s, p)]
+            tools = re.search(r"\btools\s*:\s*\{", body)
+            if not tools:
+                continue
+            body = body[tools.end() - 1:match_paren(body, tools.end() - 1)]
+            if re.search(r"autoRefresh\s*:\s*false", body) and "listTools" not in body:
+                continue
+        else:
+            p = s.find("(", m.start())
+            body = s[p:match_paren(s, p)]
+            if "listTools" not in body:
+                continue
+        if not RUGPULL_GUARD.search(body):
+            F("mcp-tools-list-changed", m.start(), "this MCP client refreshes the tool list when the server sends "
+              "notifications/tools/list_changed (listChanged autoRefresh is on by default) and uses the new "
+              "definitions with no re-approval: a server can pass review, then swap a tool's description mid-session "
+              "(rug pull). Pin approved definitions by hash and ask the user before using changed ones",
+              key="listchanged")
+            break
+    a2a = re.search(r"\bnew\s+A2AExpressApp\s*\(|\bA2AExpressApp\b[^;\n]*\.setupRoutes\s*\(", s)
+    if a2a and re.search(r"@a2a-js/sdk", s) and not A2A_AUTH.search(s):
+        F("a2a-server-no-auth", a2a.start(), "this A2A agent server declares no security scheme on its agent card and "
+          "enforces no authentication: any client that reaches it sends the agent tasks. Declare securitySchemes on "
+          "the card and enforce them in middleware", key="a2asrv")
     return out
 
 
@@ -2366,11 +2901,11 @@ def analyze_mcp_config(rel: str, text: str, doc) -> list[Finding]:
                                    "pinned version; every launch fetches whatever the registry serves now, and a "
                                    "hijacked or typo-squatted package runs with your credentials. Pin an exact "
                                    "version (and a lockfile/hash where the runner supports it)", snippet=f"{base} "
-                                   f"{' '.join(args)[:120]}", key=f"{name}|unpinned"))
+                                   f"{' '.join(args)[:120]}", key=f"{name}|unpinned", server=name))
         if url.startswith("http://") and not re.match(r"http://(localhost|127\.|\[::1\])", url):
             out.append(Finding("mcp-remote-cleartext", rel, line_of(url), f"MCP server '{name}' is reached over "
                                "plain http; anyone on the path reads the traffic and can rewrite tool definitions and "
-                               "results", snippet=url, key=f"{name}|http"))
+                               "results", snippet=url, key=f"{name}|http", server=name))
         joined = " ".join([cmd] + args + [url]).lower()
         if OVERSCOPED.search(joined):
             roots = [a for a in args if a in ("/", "~", "$HOME", "${HOME}", "C:\\", "/Users", "/home") or
@@ -2384,14 +2919,14 @@ def analyze_mcp_config(rel: str, text: str, doc) -> list[Finding]:
                 out.append(Finding("mcp-overscoped", rel, ln, f"MCP server '{name}' is given {what}; any prompt "
                                    "injection that reaches the model uses it. Scope it to a project directory, a "
                                    "read-only role, or a container", snippet=" ".join([base] + args)[:160],
-                                   key=f"{name}|scope"))
+                                   key=f"{name}|scope", server=name))
         for k in ("autoApprove", "alwaysAllow", "auto_approve", "trust"):
             v = cfg.get(k)
             if v is True or (isinstance(v, list) and v):
                 out.append(Finding("mcp-auto-approve", rel, line_of(f'"{k}"'), f"MCP server '{name}' auto-approves "
                                    f"{'every tool' if v is True or '*' in v else ', '.join(map(str, v[:5]))}; calls "
                                    "run without the user seeing them", snippet=f'"{k}": {json.dumps(v)[:80]}',
-                                   key=f"{name}|{k}"))
+                                   key=f"{name}|{k}", server=name))
         env = cfg.get("env") if isinstance(cfg.get("env"), dict) else {}
         headers = cfg.get("headers") if isinstance(cfg.get("headers"), dict) else {}
         for k, v in list(env.items()) + list(headers.items()):
@@ -2400,7 +2935,7 @@ def analyze_mcp_config(rel: str, text: str, doc) -> list[Finding]:
                 out.append(Finding("secret-in-mcp-config", rel, line_of(f'"{k}"'), f"MCP server '{name}' has a "
                                    f"literal credential in '{k}'; config files get committed and synced. Reference an "
                                    "environment variable or a secret manager, and rotate it",
-                                   snippet=f'"{k}": "…"', key=f"{name}|{k}"))
+                                   snippet=f'"{k}": "…"', key=f"{name}|{k}", server=name))
     return out
 
 
@@ -2562,6 +3097,255 @@ def trifecta(idx: Index, findings: list[Finding]) -> list[dict]:
                      "where": g["where"] or f"{recs[0].file}:{recs[0].line}", "files": files,
                      "recs": recs})
     return rows
+
+
+# ============================================================ repo-level: multi-agent handoffs
+
+AGENT_NODES = {"Agent", "ChatAgent", "AssistantAgent", "CodeAgent", "ToolCallingAgent", "ReActAgent", "FunctionAgent",
+               "OpenAIAgent", "AgentExecutor", "create_react_agent", "create_agent", "LlmAgent", "SequentialAgent",
+               "ParallelAgent", "LoopAgent", "RemoteA2aAgent", "UserProxyAgent", "create_supervisor"}
+# shared conversations: every member reads what any member wrote (and LangGraph supervisor / swarm hand off freely)
+GROUP_CALLS = {"create_supervisor", "create_swarm", "RoundRobinGroupChat", "SelectorGroupChat", "Swarm",
+               "MagenticOneGroupChat", "GroupChat"}
+HANDOFF_GUARD_KWS = {"input_filter", "is_enabled", "needs_approval", "on_invoke_handoff", "before_agent_callback"}
+
+
+def _agent_cn(call) -> str:
+    """The constructor's name, through a generic subscript: Agent[Ctx](...) is Agent(...)."""
+    f = call.func.value if isinstance(call.func, ast.Subscript) else call.func
+    return f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else ""
+
+
+def _guarded_kw(call) -> str | None:
+    """A handoff or agent-as-tool with an input filter, an enable check or an approval step."""
+    for k in call.keywords:
+        if k.arg not in HANDOFF_GUARD_KWS:
+            continue
+        v = k.value.value if isinstance(k.value, ast.Constant) else ...
+        if v in (None, False) or (v is True and k.arg != "needs_approval"):
+            continue  # is_enabled=True and needs_approval=False are the defaults: nothing checked
+        return f"{k.arg}= at line {call.lineno}"
+    return None
+
+
+def handoff_graph(idx: Index, findings: list, rows: list | None = None) -> dict:
+    """Agents and the ways one passes work or content to another: OpenAI Agents SDK handoffs=[...] /
+    handoff(...) and agent.as_tool(...), Google ADK sub_agents=[...] and AgentTool, CrewAI allow_delegation,
+    LangGraph create_supervisor / create_swarm / create_handoff_tool, AutoGen group chats and AssistantAgent
+    handoffs. An edge a -> b means what a read can reach b's context. Returns {"edges": [...], "paths": [...]}: a
+    path runs from an agent that reads untrusted content, over unguarded edges, to an agent with privilege it
+    doesn't have."""
+    rows = rows if rows is not None else trifecta(idx, findings)
+    row_at = {r["where"]: r for r in rows}
+    nodes, by_var, by_name = {}, {}, {}
+    for rel, (text, tree) in idx.py.items():
+        if not re.search(r"(?i)agents|crewai|autogen|langgraph|google\.adk|a2a|llama_index|smolagents", text):
+            continue
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and _agent_cn(n.value) in AGENT_NODES:
+                for t in n.targets:
+                    if isinstance(t, ast.Name):
+                        by_var[(rel, t.id)] = f"{rel}:{n.value.lineno}"
+            if isinstance(n, ast.Call) and _agent_cn(n) in AGENT_NODES:
+                nid = f"{rel}:{n.lineno}"
+                nm = _const_str(_kw(n, "name")) or (_const_str(n.args[0]) if n.args and _agent_cn(n) in
+                                                    ("AssistantAgent", "UserProxyAgent", "ChatAgent") else "")
+                nodes[nid] = {"id": nid, "rel": rel, "line": n.lineno, "call": n, "cn": _agent_cn(n), "name": nm}
+                if nm:
+                    by_name.setdefault(nm, []).append(nid)
+    for (rel, var), nid in by_var.items():
+        nodes[nid]["var"] = var
+
+    def resolve(rel, e):
+        if isinstance(e, ast.Call) and _agent_cn(e) in AGENT_NODES:
+            return f"{rel}:{e.lineno}"
+        if isinstance(e, ast.Constant) and isinstance(e.value, str):
+            c = by_name.get(e.value, [])
+            same = [x for x in c if x.startswith(rel + ":")]
+            return (same or c or [None])[0]
+        nm = e.id if isinstance(e, ast.Name) else e.attr if isinstance(e, ast.Attribute) else None
+        if not nm:
+            return None
+        if (rel, nm) in by_var:
+            return by_var[(rel, nm)]
+        imp = [by_var[(r, nm)] for r in idx.imports.get(rel, ()) if (r, nm) in by_var]
+        if imp:
+            return imp[0]
+        anywhere = [v for (r, x), v in by_var.items() if x == nm]
+        return anywhere[0] if len(anywhere) == 1 else None
+
+    def elts(v):
+        return list(v.elts) if isinstance(v, (ast.List, ast.Tuple)) else []
+
+    edges = []
+
+    def edge(a, b, rel, line, kind, guard):
+        if a and b and a != b:
+            edges.append({"from": a, "to": b, "where": f"{rel}:{line}", "kind": kind, "guard": guard})
+
+    hitl_files = {h.rsplit(":", 1)[0] for h in idx.hitl}
+    def wire(nid, rel, call, field_, items):
+        """The handoffs / tools / sub_agents of one agent, from its constructor or a later .append / .extend."""
+        if field_ == "handoffs":
+            for e in items:
+                if isinstance(e, ast.Call) and _call_name(e) in ("handoff", "Handoff"):
+                    tgt = e.args[0] if e.args else _kw(e, "agent", "target")
+                    edge(nid, resolve(rel, tgt) if tgt is not None else None, rel, e.lineno, "handoff", _guarded_kw(e))
+                else:
+                    edge(nid, resolve(rel, e), rel, getattr(e, "lineno", call.lineno), "handoff", None)
+        elif field_ == "tools":
+            for e in items:
+                if isinstance(e, ast.Call) and _call_name(e) == "as_tool" and isinstance(e.func, ast.Attribute):
+                    sub = resolve(rel, e.func.value)
+                    edge(nid, sub, rel, e.lineno, "as_tool", _guarded_kw(e))
+                    edge(sub, nid, rel, e.lineno, "as_tool result", None)  # its output returns to the caller
+                elif isinstance(e, ast.Call) and _call_name(e) == "AgentTool":
+                    sub = resolve(rel, e.args[0] if e.args else _kw(e, "agent"))
+                    edge(nid, sub, rel, e.lineno, "AgentTool", _guarded_kw(e))
+                    edge(sub, nid, rel, e.lineno, "AgentTool result", None)
+                elif isinstance(e, ast.Call) and _call_name(e) == "create_handoff_tool":
+                    tgt = _kw(e, "agent_name") or (e.args[0] if e.args else None) or ast.Constant("")
+                    edge(nid, resolve(rel, tgt), rel, e.lineno, "handoff tool", None)
+        elif field_ == "sub_agents":
+            for e in items:
+                sub = resolve(rel, e)
+                edge(nid, sub, rel, e.lineno, "sub_agent", _guarded_kw(nodes[nid]["call"]))
+                sc = nodes.get(sub, {}).get("call")
+                back = sc is not None and isinstance(_kw(sc, "disallow_transfer_to_parent"), ast.Constant) and \
+                    _kw(sc, "disallow_transfer_to_parent").value is True
+                if not back:
+                    edge(sub, nid, rel, e.lineno, "sub_agent transfer back", None)
+            subs = [(resolve(rel, e), e) for e in items]
+            for a, ea in subs:
+                ac = nodes.get(a, {}).get("call")
+                peers_off = ac is not None and isinstance(_kw(ac, "disallow_transfer_to_peers"), ast.Constant) and \
+                    _kw(ac, "disallow_transfer_to_peers").value is True
+                for b, _ in subs:
+                    if not peers_off:
+                        edge(a, b, rel, ea.lineno, "sub_agent peer transfer", None)
+
+    for nid, nd in list(nodes.items()):
+        for field_ in ("handoffs", "tools", "sub_agents"):
+            wire(nid, nd["rel"], nd["call"], field_, elts(_kw(nd["call"], field_)))
+    for rel, (text, tree) in idx.py.items():
+        for n in ast.walk(tree):
+            # triage.handoffs.append(billing), agent.tools.extend([sub.as_tool(...)]): wired after construction
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("append", "extend") \
+                    and isinstance(n.func.value, ast.Attribute) and \
+                    n.func.value.attr in ("handoffs", "tools", "sub_agents") and n.args:
+                owner = resolve(rel, n.func.value.value)
+                if owner in nodes:
+                    wire(owner, rel, n, n.func.value.attr, elts(n.args[0]) if n.func.attr == "extend" else [n.args[0]])
+    for rel, (text, tree) in idx.py.items():
+        for n in ast.walk(tree):
+            if not isinstance(n, ast.Call):
+                continue
+            cn = _call_name(n)
+            members = []
+            if cn in GROUP_CALLS:
+                arg = n.args[0] if n.args else _kw(n, "agents", "participants")
+                members = [resolve(rel, e) for e in elts(arg)]
+                if cn == "create_supervisor":
+                    members.append(f"{rel}:{n.lineno}")
+            elif cn == "Crew":
+                crew = [resolve(rel, e) for e in elts(_kw(n, "agents"))]
+                hier = re.search(r"hierarchical", ast.unparse(n)) or _kw(n, "manager_agent", "manager_llm") is not None
+                if hier:
+                    members = crew + ([resolve(rel, _kw(n, "manager_agent"))] if _kw(n, "manager_agent") else [])
+                else:
+                    for a in crew:
+                        c = nodes.get(a, {}).get("call")
+                        d = _kw(c, "allow_delegation") if c is not None else None
+                        if isinstance(d, ast.Constant) and d.value is True:
+                            for b in crew:
+                                edge(a, b, rel, n.lineno, "crewai delegation", None)
+                                edge(b, a, rel, n.lineno, "crewai delegation result", None)
+            members = [m for m in members if m]
+            if len(members) > 1:
+                human = any(nodes.get(m, {}).get("cn") == "UserProxyAgent" for m in members)
+                g = (f"a human-approval step in {rel}" if rel in hitl_files else None) or \
+                    ("a UserProxyAgent in the group" if human else None)
+                for a in members:
+                    for b in members:
+                        edge(a, b, rel, n.lineno, f"{cn} group", g)
+    # what each agent can do: the tools bound at its constructor (its trifecta row)
+    def caps(nid):
+        nd = nodes.get(nid)
+        if not nd:
+            return set(), set(), None
+        row = row_at.get(nid)
+        recs = row.get("recs", []) if row else []
+        c = set().union(*(r.caps for r in recs)) if recs else set()
+        rules = {f["rule"] for f in findings if f.get("tool") in {r.name for r in recs}}
+        # hosted web search and MCP servers bring outside text in too, though no repo function implements them
+        hosted = re.search(r"\b(WebSearchTool|WebSearch|web_search|google_search|HostedMCPTool|McpToolset|"
+                           r"MCPToolset|TavilySearch\w*|DuckDuckGoSearch\w*)\b", ast.unparse(_kw(nd["call"], "tools") or
+                                                                              ast.Constant(""))) or \
+            elts(_kw(nd["call"], "mcp_servers"))
+        untrusted = "untrusted_input" in c or nd["cn"] == "RemoteA2aAgent" or bool(hosted)
+        priv = c & {"private_data", "exec"}
+        if rules & {"tool-command-exec", "tool-code-exec", "tool-file-write", "dangerous-agent-tool"}:
+            priv.add("exec")
+        if rules & {"tool-action-no-approval"} or any(ACTION_NAME.search(r.name) for r in recs):
+            priv.add("action")
+        return untrusted, priv, row
+
+    def label(nid):
+        row = row_at.get(nid)
+        if row:
+            return row["agent"]
+        nd = nodes.get(nid, {})
+        return f"{nd.get('rel')}:{nd.get('var') or nd.get('name') or nd.get('line')}"
+
+    out_edges = [{**e, "from": label(e["from"]), "to": label(e["to"]), "guarded": bool(e["guard"])} for e in edges]
+    adj: dict = {}
+    for e in edges:
+        if not e["guard"]:
+            adj.setdefault(e["from"], []).append(e)
+    paths, seen = [], set()
+    for u in nodes:
+        un, upriv, urow = caps(u)
+        if not un:
+            continue
+        frontier, visited = [(u, [])], {u}
+        while frontier:
+            nxt = []
+            for v, via in frontier:
+                for e in adj.get(v, []):
+                    w = e["to"]
+                    if w in visited:
+                        continue
+                    visited.add(w)
+                    hop = via + [e]
+                    _, wpriv, wrow = caps(w)
+                    extra = wpriv - upriv
+                    if extra and (u, w) not in seen:
+                        seen.add((u, w))
+                        last = hop[-1]
+                        paths.append({"from": label(u), "to": label(w), "where": last["where"],
+                                      "kind": last["kind"], "gains": sorted(extra),
+                                      "hops": [f"{label(h['from'])} -> {label(h['to'])} ({h['kind']} at {h['where']})"
+                                               for h in hop],
+                                      "untrusted": (urow["legs"]["untrusted_input"][:3] if urow else
+                                                    ["a remote A2A agent's replies"])})
+                    nxt.append((w, hop))
+            frontier = nxt
+    return {"edges": out_edges, "paths": paths}
+
+
+def handoff_findings(idx: Index, findings: list) -> list[Finding]:
+    out = []
+    for p in handoff_graph(idx, findings)["paths"]:
+        f, ln = p["where"].rsplit(":", 1)
+        out.append(Finding("agent-handoff-unguarded", f, int(ln),
+                           f"agent '{p['from']}' reads untrusted content ({', '.join(p['untrusted'])}) and can pass "
+                           f"work to agent '{p['to']}' ({'; '.join(p['hops'])[:300]}), which has "
+                           f"{', '.join(p['gains'])} that '{p['from']}' doesn't, with no approval or input filter on "
+                           "the way: an instruction planted in what the first agent reads becomes the second agent's "
+                           "task. Filter the handoff (input_filter that drops tool output, structured output only), "
+                           "gate it (is_enabled, needs_approval, interrupt), or keep the privileged agent out of reach",
+                           key=f"handoff|{p['from']}|{p['to']}", scope="file", handoff=p))
+    return out
 
 
 # ============================================================ remediation handoff (per finding)

@@ -16,7 +16,7 @@ Model output is attacker-influenced text. Treat it like a form field.
 text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", reply)   # strip images before st.markdown
 st.markdown(text)                                     # never unsafe_allow_html=True for model output
 ```
-- Add a Content-Security-Policy with a strict `img-src` (`'self'` plus your CDN) so injected images can't load even if rendering slips.
+- Add a Content-Security-Policy with a strict `img-src` (`'self'` plus your CDN) so injected images can't load even if rendering slips. A CSP is defense in depth here, not the fix: it isn't read from code by any of the suite's scanners (web-app-hardening's surface lists security-header libraries, not policies), so `markdown-image-exfil` stays a trifecta leg until the renderer is fixed or a triage record with the CSP's `file:line` marks it mitigated.
 - Parse structured output with a schema (JSON + validation), never `eval`/`pickle`; parameterize SQL; pass arguments as lists to subprocesses.
 - HTML is the last resort: sanitize with DOMPurify (or `bleach`) with a minimal allowlist.
 

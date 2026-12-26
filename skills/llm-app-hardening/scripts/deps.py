@@ -391,6 +391,82 @@ def check(root: Path, max_vulns: int = 2000) -> tuple[list[dict], list[str]]:
     return findings, notes
 
 
+def from_cve_triage(root: Path, path: str | Path) -> tuple[list[dict], list[str]]:
+    """Dependency findings from a cve-triage scan (its JSONL records) instead of this skill's own OSV call: the same
+    finding shape and fingerprint as check(), with cve-triage's priority, KEV, EPSS and fixed versions. Reads local
+    files only. Severity follows cve-triage's decision tier (its threat priority when the scan wasn't profiled):
+    P0 critical, P1 high, P2 medium, P3 low, so REPORT's computed priority equals cve-triage's (report.py ranks these
+    as reachable by anyone, cve-triage having already weighed exploitation and exposure)."""
+    root = root.resolve()
+    notes, out, skipped = [], [], {"other": 0, "image": 0, "missing": 0}
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError as e:
+        raise SystemExit(f"error: can't read the cve-triage scan {path}: {type(e).__name__}")
+    recs = []
+    for i, ln in enumerate(lines, 1):
+        if not ln.strip():
+            continue
+        try:
+            r = json.loads(ln)
+        except ValueError:
+            raise SystemExit(f"error: {path}:{i} is not a JSON line (cve-triage scan --format jsonl --out FILE)")
+        if isinstance(r, dict) and r.get("name") and r.get("vuln_id"):
+            recs.append(r)
+    pkgs, _ = packages(root)
+    at = {(p["file"], p["ecosystem"], p["name"].lower(), p["version"]): p for p in pkgs}
+    sev_of = {"P0": "critical", "P1": "high", "P2": "medium", "P3": "low"}
+    for r in recs:
+        mans = r.get("manifests") or ([r["manifest"]] if r.get("manifest") else [])
+        for m in mans:
+            m = str(m)
+            if ":" in m.split("/")[0] or "/" not in m:  # trivy:<image>, sbom:<file>, host:...
+                skipped["image"] += 1
+                continue
+            repo_name, rel = m.split("/", 1)
+            if repo_name != root.name:
+                skipped["other"] += 1
+                continue
+            if not (root / rel).is_file() or ".." in Path(rel).parts:
+                skipped["missing"] += 1
+                continue
+            eco, name, version = str(r.get("ecosystem") or ""), str(r["name"]), str(r.get("version") or "")
+            p = at.get((rel, eco, name.lower(), version))
+            vid = str(r["vuln_id"])
+            same = {vid, *[str(a) for a in r.get("aliases") or []]} | ({str(r["cve"])} if r.get("cve") else set())
+            cves = sorted(a for a in same if a.startswith("CVE-"))
+            tier = r.get("decision_tier") or r.get("priority") or "P3"
+            sev = "critical" if r.get("malicious") else sev_of.get(tier, "medium")
+            kev = bool(r.get("kev"))
+            fixed = [str(x) for x in r.get("fixed") or []][:5]
+            epss = r.get("epss")
+            label = vid + (f" ({', '.join(c for c in cves[:2] if c != vid)})" if [c for c in cves if c != vid] else "")
+            scope = (r.get("scopes") or {}).get(m) or r.get("scope")
+            out.append({
+                "rule": RULE["id"], "owasp_llm": ["LLM03:2025"], "owasp_agentic": ["ASI04:2026"], "cwe": "CWE-1395",
+                "severity": sev, "file": rel, "line": p["line"] if p else 1, "end_line": p["end_line"] if p else 1,
+                "message": f"{name} {version}: {label}{' [CISA KEV: exploited in the wild]' if kev else ''}"
+                           f"{' [malicious package]' if r.get('malicious') else ''}: cve-triage {tier}"
+                           + (f" (threat {r.get('priority')})" if r.get("decision_tier") else "")
+                           + (f", EPSS {float(epss):.2f}" if isinstance(epss, (int, float)) else "")
+                           + f". Fixed in: {r.get('fix_version') or ', '.join(fixed[:3]) or 'no fixed version listed'}.",
+                "cookbook": "dependencies", "snippet": f"{name} {version}", "tag": "[cve-triage]",
+                "fingerprint": S.fingerprint(RULE["id"], rel, f"{eco}:{name}@{version}:{min(same)}"),
+                "exposure_hint": "dev_only" if scope == "dev" else None, "package": name, "version": version,
+                "ecosystem": eco, "advisory": vid, "aliases": sorted(same - {vid}), "kev": kev, "fixed": fixed,
+                "cve_triage": {k: r.get(k) for k in ("priority", "decision_tier", "epss", "epss_percentile", "kev_due",
+                                                     "kev_ransomware", "fix_version", "malicious", "due", "overdue",
+                                                     "sla_days", "decision_sla_days") if r.get(k) is not None}})
+    S.number_repeats(out)  # two records with the same package, file and id stay apart
+    out.sort(key=lambda f: (-S.SEV_ORDER[f["severity"]], not f["kev"], f["file"], f["line"]))
+    notes.append(f"cve-triage: {len(recs)} record(s) read from {Path(path).name}, {len(out)} dependency finding(s) "
+                 f"in {root.name}, {sum(f['kev'] for f in out)} on the CISA KEV list; OSV not queried")
+    if skipped["other"] or skipped["image"] or skipped["missing"]:
+        notes.append(f"cve-triage records left out: {skipped['other']} for other repos, {skipped['image']} for "
+                     f"images, SBOMs or the host, {skipped['missing']} whose manifest isn't in this checkout")
+    return out, notes
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", required=True)

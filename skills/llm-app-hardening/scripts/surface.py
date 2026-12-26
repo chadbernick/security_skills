@@ -18,12 +18,18 @@ kind "app") it records:
                 trifecta, model output into the DOM), prompt_or_cost (prompt secrets, unbounded loops), contained
   chains        exposure -> step findings -> blast radius, each step with its fingerprint
 
-It also lists LLM SDKs, prompt files, MCP client configs, vector stores and memory, and, with
---container-surface (container-hardening's surface.json), what a tool RCE or SSRF reaches in the container or
-cluster the agent runs in.
+It also lists LLM SDKs and frameworks, prompt files, MCP client configs, vector stores and memory, and the
+third-party packages that public or trifecta agents import (agent_packages, with cve-triage profile entries).
+
+Joins with the other skills' surface maps for the same repo (all optional):
+  --container-surface  container-hardening's surface.json: what a tool RCE or SSRF reaches in the container or
+                       cluster the agent runs in, and whether its egress is constrained
+  --web-surface        web-app-hardening's surface.json: its route table and auth analysis (Next.js middleware
+                       coverage, API-spec security) decide routes that reach an agent
 
 Usage
-  surface.py --repo DIR [--scan SCAN.jsonl] [--container-surface SURFACE.json] [--format json|md] [--out FILE]
+  surface.py --repo DIR [--scan SCAN.jsonl] [--container-surface SURFACE.json] [--web-surface SURFACE.json]
+             [--format json|md] [--out FILE]
 """
 from __future__ import annotations
 
@@ -45,12 +51,13 @@ RADIUS_RULES = {
     "cloud_or_host": {"tool-command-exec", "tool-code-exec", "tool-file-write", "dangerous-agent-tool",
                       "unsafe-fetch-ssrf", "ssrf-redirect-follow", "model-remote-code", "model-unsafe-load"},
     "cross_tenant_data": {"tool-no-authz", "tool-identity-from-model", "sql-string-built", "path-join-unsafe",
-                          "vector-query-unscoped", "memory-unscoped", "sql-agent-toolkit"},
+                          "vector-query-unscoped", "memory-unscoped", "sql-agent-toolkit", "rag-ingest-untrusted"},
     "account_takeover_or_action": {"tool-action-no-approval", "mcp-auto-approve", "lethal-trifecta",
                                    "llm-output-to-sink", "markdown-image-exfil", "tool-poisoning",
-                                   "mcp-localhost-rebinding", "model-endpoint-cleartext"},
+                                   "mcp-localhost-rebinding", "model-endpoint-cleartext", "mcp-token-passthrough"},
     "prompt_or_cost": {"secret-in-prompt", "prompt-as-access-control", "agent-loop-unbounded", "llm-call-unbounded",
-                       "untrusted-in-system-prompt", "prompt-injection-text", "hidden-unicode"},
+                       "untrusted-in-system-prompt", "prompt-injection-text", "hidden-unicode",
+                       "mcp-sampling-unapproved"},
 }
 CHAIN_SEV = {"cloud_or_host": "critical", "cross_tenant_data": "critical", "account_takeover_or_action": "high"}
 ROUTE = re.compile(r"(?m)^\s*@\w+(\.\w+)*\.(get|post|put|patch|delete|route|api_route|websocket)\s*\(|"
@@ -71,9 +78,10 @@ AUTH = re.compile(r"(?i)(login_required|Depends\([^)]*(user|auth|token|verify)|@
 APP_RULES = {"vector-query-unscoped", "memory-unscoped", "untrusted-in-system-prompt", "markdown-image-exfil",
              "llm-output-to-sink", "model-remote-code", "model-unsafe-load", "agent-loop-unbounded",
              "llm-call-unbounded", "secret-in-prompt", "prompt-as-access-control", "sql-agent-toolkit",
-             "dangerous-agent-tool"}
+             "dangerous-agent-tool", "rag-ingest-untrusted", "a2a-server-no-auth", "mcp-sampling-unapproved",
+             "mcp-tools-list-changed"}
 APP_LEGS = {"private_data": {"vector-query-unscoped", "memory-unscoped", "sql-agent-toolkit"},
-            "untrusted_input": {"untrusted-in-system-prompt"},
+            "untrusted_input": {"untrusted-in-system-prompt", "rag-ingest-untrusted"},
             "exfil": {"markdown-image-exfil", "llm-output-to-sink"}}
 ROUTE_METHODS = {"get", "post", "put", "patch", "delete", "route", "api_route", "websocket", "api_view"}
 AUTH_NAME = re.compile(r"(?i)(login_required|jwt_required|auth_required|requires?_auth|authenticated|permission|"
@@ -229,14 +237,116 @@ def toolless_apps(idx, findings, rows) -> list[dict]:
     return rows
 
 
-def exposure_of(idx, agent, recs, findings, files=None) -> tuple[str, str]:
+# ---------------------------------------------------------------- join: web-app-hardening's surface.json
+
+WEB_AUTHED = {"hint", "spec: security required"}
+WEB_OPEN = {"none-visible", "public-hint", "spec: none"}
+CSP_NOTE = ("web-app-hardening's surface computes no Content-Security-Policy (it lists security-header libraries "
+            "only), so markdown-image-exfil keeps its role in the trifecta; only the route and auth join applies")
+
+
+def web_index(web: dict | None, root: Path) -> tuple[dict | None, dict | None]:
+    """web-app-hardening's surface.json, indexed for the exposure join: code routes by file, the API spec's
+    per-operation security by (method, path), and the Next.js routes its middleware matcher doesn't cover.
+    Returns (index, summary for the output); (None, summary) when the file is for another repo."""
+    if not web:
+        return None, None
+    routes = [r for r in web.get("routes") or [] if isinstance(r, dict) and isinstance(r.get("where"), str)]
+    summary = {"routes": len(routes), "routes_matched": 0, "generated_by": f"web-app-hardening {web.get('version')}",
+               "csp": None, "csp_note": CSP_NOTE}
+    other = web.get("repo")
+    if other and Path(str(other)).name != root.name:
+        summary["skipped"] = f"the web surface is for {Path(str(other)).name}, not {root.name}"
+        return None, summary
+    spec = {(str(r.get("method")), str(r.get("path"))): r for r in routes if r.get("kind") == "openapi"}
+    outside = {i["where"]: i for i in web.get("recon") or [] if isinstance(i, dict) and
+               i.get("kind") == "outside-middleware" and isinstance(i.get("where"), str)}
+    by_file: dict = {}
+    for r in routes:
+        f, _, ln = r["where"].rpartition(":")
+        if r.get("kind") == "openapi" or not ln.isdigit():
+            continue
+        by_file.setdefault(f, []).append((int(ln), r))
+    return {"by_file": by_file, "spec": spec, "outside": outside, "summary": summary}, summary
+
+
+def _web_verdict(w: dict, r: dict) -> tuple[bool | None, str]:
+    """What web-app-hardening says about one of its routes: (False, why) open, (True, why) authenticated, or
+    (None, "") no decision (its hint is weaker than this skill's own route analysis)."""
+    label = f"{r.get('method')} {r.get('path')} at {r['where']}"
+    if r["where"] in w["outside"]:
+        return False, (f"web-app-hardening: {label} isn't covered by the Next.js middleware matcher and shows no auth "
+                       "check of its own")
+    if r.get("auth") == "public-hint":
+        return False, f"web-app-hardening: {label} is marked public (AllowAny, permitAll, @Public or similar)"
+    sp = w["spec"].get((str(r.get("method")), str(r.get("path"))))
+    if sp and sp.get("auth") == "spec: security required":
+        return True, (f"auth required by the API spec at {sp['where']} for {label} (web-app-hardening; confirm the "
+                      "gateway or app enforces it)")
+    return None, ""
+
+
+def _route_span(idx, rel, line) -> tuple[int, int]:
+    """The lines a route occupies for matching: a Python handler's decorators through its def line; the line
+    itself (one either side) in JS/TS."""
+    if rel in idx.py:
+        for n in ast.walk(idx.py[rel][1]):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.lineno == line:
+                return min([d.lineno for d in n.decorator_list] + [line]), line
+    return line - 1, line + 1
+
+
+def web_adjust(idx, rel, routes, web, trace, own: bool) -> list[tuple[int, bool, str]]:
+    """Apply web-app-hardening's route table to this skill's routes in one file. It may open a route (outside the
+    middleware matcher, marked public) or close one with the API spec's security requirement as evidence; its
+    nearby-text hint never overrides this skill's own route analysis. Routes it found that this skill can't parse
+    (NestJS, Fastify, Hono...) count in JS/TS files and in the agent's own files, where every route reaches it."""
+    cands = (web or {}).get("by_file", {}).get(rel) or []
+    if not cands:
+        return routes
+    out, used = [], set()
+    for line, authed, why in routes:
+        lo, hi = _route_span(idx, rel, line)
+        hits = [(ln, r) for ln, r in cands if lo <= ln <= hi]
+        for ln, r in hits:
+            used.add(ln)
+            v, wwhy = _web_verdict(web, r)
+            effect = "agrees"
+            if v is False and authed:
+                authed, why, effect = False, wwhy, "opened"
+            elif v is True and not authed:
+                authed, why, effect = True, wwhy, "closed"
+            elif v is None:
+                effect = "no decision" if r.get("auth") not in WEB_AUTHED or authed else "hint only"
+            trace.append({"where": r["where"], "method": r.get("method"), "path": r.get("path"),
+                          "web_auth": r.get("auth"), "effect": effect})
+        out.append((line, authed, why))
+    if own or rel in idx.js:
+        for ln, r in cands:
+            if ln in used:
+                continue
+            v, wwhy = _web_verdict(web, r)
+            if v is None:
+                v = r.get("auth") in WEB_AUTHED
+                label = f"{r.get('method')} {r.get('path')} at {r['where']}"
+                wwhy = (f"an auth hint beside it in web-app-hardening's route table ({label})" if v else
+                        f"web-app-hardening: {label} with no auth visible")
+            trace.append({"where": r["where"], "method": r.get("method"), "path": r.get("path"),
+                          "web_auth": r.get("auth"), "effect": "added"})
+            out.append((ln, v, wwhy))
+    return sorted(out)
+
+
+def exposure_of(idx, agent, recs, findings, files=None, web=None, trace=None) -> tuple[str, str]:
+    trace = [] if trace is None else trace
     files = sorted({r.file for r in recs}) if files is None else files
     if all(R.path_hint(f) == "dev_only" for f in files):
         return "dev_only", f"dev path {files[0]}"
     mcp = [r for r in recs if r.framework == "mcp"]
-    netsrv = [f for f in findings if f["rule"] == "mcp-server-no-auth" and f["file"] in files]
+    netsrv = [f for f in findings if f["rule"] in ("mcp-server-no-auth", "a2a-server-no-auth") and f["file"] in files]
     if netsrv:
-        return "public_unauth", f"an MCP server on the network with no auth at {netsrv[0]['file']}:{netsrv[0]['line']}"
+        return "public_unauth", (f"an {'A2A agent' if netsrv[0]['rule'].startswith('a2a') else 'MCP'} server on the "
+                                 f"network with no auth at {netsrv[0]['file']}:{netsrv[0]['line']}")
     rebind = [f for f in findings if f["rule"] == "mcp-localhost-rebinding" and f["file"] in files]
     if rebind:
         return "public_unauth", (f"a localhost MCP server with no auth and no Host/Origin check at "
@@ -279,8 +389,13 @@ def exposure_of(idx, agent, recs, findings, files=None) -> tuple[str, str]:
             has_routes = bool(routes)
         else:
             routes = []
+        if web:
+            routes = web_adjust(idx, rel, routes, web, trace, own=rel in files)
+            has_routes = has_routes or bool(routes)
         open_ = [r for r in routes if not r[1]]
         if open_:
+            if open_[0][2]:
+                return "public_unauth", f"a route at {rel}:{open_[0][0]}: {open_[0][2]}"
             return "public_unauth", f"a route at {rel}:{open_[0][0]} with no auth check on it"
         if routes and authed is None:
             authed = f"a route at {rel}:{routes[0][0]} with {routes[0][2]}"
@@ -303,9 +418,189 @@ def exposure_of(idx, agent, recs, findings, files=None) -> tuple[str, str]:
     return "internal_employee", f"no route or network listener found for {', '.join(files[:2])}"
 
 
-def posture(repo: str, findings: list[dict] | None = None, container_surface: dict | None = None) -> dict:
+# ---------------------------------------------------------------- join: container-hardening's egress posture
+
+SSRF_RULES = {"unsafe-fetch-ssrf", "ssrf-redirect-follow"}
+CLIENT_SIDE_EXFIL = re.compile(r"^(markdown|llm-output-to-sink)")  # the user's browser sends it, not the server
+
+
+def egress_class(w: dict) -> tuple[str, str]:
+    """container-hardening's `egress` value as constrained / unrestricted / unknown, with why. Compose: `none` is
+    network_mode none (no network); the default and named networks reach the internet. Kubernetes: `restricted`
+    is a NetworkPolicy with egress rules in the namespace; `none` (no policy), `ingress-only`, `allows-metadata`
+    and host networking leave egress open; a cluster-wide policy engine can't be judged from the repo."""
+    e, kind = str(w.get("egress") or ""), w.get("kind")
+    if kind == "compose":
+        if e == "none":
+            return "constrained", "network_mode: none (no network at all)"
+        if e in ("default network", "named networks"):
+            return "unrestricted", f"Compose {e}: outbound traffic is open unless the network is internal"
+    elif kind:
+        if e == "restricted":
+            return "constrained", "a NetworkPolicy with egress rules covers its namespace (default-deny or allowlist)"
+        if e in ("none", "ingress-only", "allows-metadata") or e.startswith("host network"):
+            return "unrestricted", {"none": "no NetworkPolicy in its namespace",
+                                    "ingress-only": "its namespace's NetworkPolicies have no egress rules",
+                                    "allows-metadata": "a NetworkPolicy lets it reach the metadata endpoint"}.get(
+                e, "host networking: NetworkPolicy doesn't apply")
+    return "unknown", f"egress '{e or 'not reported'}' can't be judged from the repo"
+
+
+# ---------------------------------------------------------------- export: packages the exposed agents import
+
+PY_DIST = {"yaml": "pyyaml", "bs4": "beautifulsoup4", "sklearn": "scikit-learn", "pil": "pillow",
+           "cv2": "opencv-python", "dotenv": "python-dotenv", "jwt": "pyjwt", "docx": "python-docx",
+           "fitz": "pymupdf", "magic": "python-magic", "dateutil": "python-dateutil", "crypto": "pycryptodome",
+           "llama_index": "llama-index", "google": "google-genai", "mcp": "mcp", "agents": "openai-agents"}
+NODE_BUILTINS = {"fs", "path", "http", "https", "crypto", "child_process", "url", "os", "util", "events", "stream",
+                 "net", "zlib", "buffer", "querystring", "readline", "tls", "dns", "assert", "worker_threads",
+                 "process", "timers", "vm", "cluster", "module", "perf_hooks", "string_decoder", "v8"}
+JS_IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s+|\brequire\(\s*|\bimport\(\s*)['"]([^'"\s]+)['"]""")
+FRAMEWORK_SIGNS = [("openai", r"\bfrom\s+openai\b|\bimport\s+openai\b|['\"]openai['\"]"),
+                   ("anthropic", r"\bimport\s+anthropic\b|\bfrom\s+anthropic\b|@anthropic-ai/sdk"),
+                   ("openai-agents", r"\bfrom\s+agents\s+import\b|@openai/agents"),
+                   ("langchain", r"\blangchain|@langchain/"), ("langgraph", r"\blanggraph|@langchain/langgraph"),
+                   ("llama-index", r"\bllama_index\b|llamaindex"), ("crewai", r"\bcrewai\b"),
+                   ("autogen", r"\bautogen\b"), ("mcp", r"\bfrom\s+mcp\b|\bimport\s+mcp\b|FastMCP|@modelcontextprotocol/"),
+                   ("vercel-ai-sdk", r"from\s+['\"]ai['\"]|@ai-sdk/"), ("bedrock", r"bedrock-runtime|BedrockRuntime"),
+                   ("google-genai", r"google\.genai|google\.generativeai|@google/genai"),
+                   ("semantic-kernel", r"semantic_kernel"), ("haystack", r"\bhaystack\b")]
+
+
+def frameworks(idx) -> list[str]:
+    """LLM and agent frameworks the code imports (for the incident handoff's log sources)."""
+    files = {s.rsplit(":", 1)[0] for s in idx.llm_signal}
+    text = "\n".join((idx.py[f][0] if f in idx.py else idx.js[f][0] if f in idx.js else "") for f in sorted(files))
+    return [name for name, rx in FRAMEWORK_SIGNS if re.search(rx, text)]
+
+
+def _imports(idx, rel) -> list[tuple[str, int, str]]:
+    """(top-level module or npm package, line, language) for each third-party import in one file."""
+    out = []
+    if rel in idx.py:
+        local = {p.split("/")[0] for p in idx.py} | {Path(p).stem for p in idx.py}
+        std = getattr(sys, "stdlib_module_names", set())
+        for n in ast.walk(idx.py[rel][1]):
+            names = []
+            if isinstance(n, ast.Import):
+                names = [a.name for a in n.names]
+            elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+                names = [n.module]
+            for nm in names:
+                top = nm.split(".")[0]
+                if top and top not in std and top not in local and top != "__future__":
+                    out.append((nm, n.lineno, "py"))
+    elif rel in idx.js:
+        text = idx.js[rel][0]
+        for m in JS_IMPORT.finditer(text):
+            spec = m.group(1)
+            if spec.startswith((".", "/", "node:", "~", "@/", "#")):
+                continue
+            parts = spec.split("/")
+            pkg = "/".join(parts[:2]) if spec.startswith("@") else parts[0]
+            if pkg not in NODE_BUILTINS:
+                out.append((pkg, text.count("\n", 0, m.start()) + 1, "js"))
+    return out
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def agent_packages(idx, agents: list[dict], rows: dict) -> tuple[list[dict], list[dict]]:
+    """For each agent that is public (effective exposure) or has the Lethal Trifecta: the third-party packages its
+    files import, matched to the version pinned in the nearest lockfile (local files only, nothing is sent). Also
+    the matching [[service]] entries in cve-triage's exposure-profile format (path = repo folder / lockfile folder,
+    ai_agent_runtime = true), so cve-triage ranks those lockfiles' CVEs with the agent in mind."""
+    import deps
+    try:
+        pkgs, _ = deps.packages(Path(idx.root))
+    except OSError:
+        pkgs = []
+    eco_for = {"py": "PyPI", "js": "npm"}
+    by_name: dict = {}
+    for p in pkgs:
+        by_name.setdefault((p["ecosystem"], _norm(p["name"])), []).append(p)
+    out, services = [], {}
+    for a in agents:
+        if not (a["effective_exposure"] == "public_unauth" or a["trifecta_complete"]):
+            continue
+        files = rows[a["agent"]].get("files") or sorted({t["where"].rsplit(":", 1)[0] for t in a["tools"]})
+        found, missing = {}, {}
+        for rel in files:
+            for mod, ln, lang in _imports(idx, rel):
+                eco = eco_for[lang]
+                top = mod.split(".")[0]
+                names = [mod.replace(".", "-"), top] if lang == "py" else [mod]
+                if lang == "py":
+                    names += [PY_DIST.get(top.lower(), "")] + ([f"google-{mod.split('.')[1]}"] if top == "google"
+                                                               and "." in mod else [])
+                cands = next((by_name[(eco, _norm(n))] for n in names if n and (eco, _norm(n)) in by_name), None)
+                if not cands:
+                    missing.setdefault(top if lang == "py" else mod, f"{rel}:{ln}")
+                    continue
+
+                def near(p):
+                    d = os.path.dirname(p["file"])
+                    return (rel.startswith(d + "/") if d else True, len(d))
+                p = max(cands, key=near)
+                key = (p["ecosystem"], p["name"], p["version"], p["file"])
+                if key not in found:
+                    found[key] = {"ecosystem": p["ecosystem"], "name": p["name"], "version": p["version"],
+                                  "manifest": p["file"], "line": p["line"], "dev": p["dev"],
+                                  "imported_as": mod, "where": f"{rel}:{ln}"}
+        if not found and not missing:
+            continue
+        exp = "internet-facing" if a["effective_exposure"] in ("public_unauth", "auth_end_user") else "internal"
+        for p in found.values():
+            d = os.path.dirname(p["manifest"])
+            path = f"{Path(idx.root).name}/{d}".rstrip("/")
+            s = services.setdefault(path, {"name": f"{Path(idx.root).name}-{d or 'root'}-agent".replace("/", "-"),
+                                           "path": path, "exposure": exp, "ai_agent_runtime": True,
+                                           "agents": [], "lockfiles": []})
+            if exp == "internet-facing":
+                s["exposure"] = exp
+            if a["agent"] not in s["agents"]:
+                s["agents"].append(a["agent"])
+            if p["manifest"] not in s["lockfiles"]:
+                s["lockfiles"].append(p["manifest"])
+        out.append({"agent": a["agent"], "effective_exposure": a["effective_exposure"],
+                    "trifecta_complete": a["trifecta_complete"],
+                    "packages": sorted(found.values(), key=lambda p: (p["ecosystem"], p["name"])),
+                    "not_in_a_lockfile": [{"import": k, "where": v} for k, v in sorted(missing.items())]})
+    return out, sorted(services.values(), key=lambda s: s["path"])
+
+
+def handoff_chains(idx, findings, rows, agents, by_agent, chains) -> list[dict]:
+    """The handoff edges between agents (R.handoff_graph), and a chain for each unguarded path from an agent that
+    reads untrusted content to one with more privilege: it starts at the first agent's effective exposure and
+    ends at the second one's blast radius."""
+    g = R.handoff_graph(idx, findings, list(rows.values()))
+    by_name = {a["agent"]: a for a in agents}
+    fp = {(f["handoff"]["from"], f["handoff"]["to"]): f for f in findings
+          if f["rule"] == "agent-handoff-unguarded" and f.get("handoff")}
+    for p in g["paths"]:
+        u, w = by_name.get(p["from"]), by_name.get(p["to"])
+        if not u or not w or w["blast_radius"] not in CHAIN_SEV or u["effective_exposure"] == "dev_only":
+            continue
+        f = fp.get((p["from"], p["to"]))
+        steps = [{"what": f"agent-handoff-unguarded: {p['from']} -> {p['to']} ({p['kind']})", "where": p["where"],
+                  "fingerprint": f["fingerprint"], "rule": f["rule"]}] if f else []
+        steps += [{"what": f"{x['rule']}: {x.get('tool') or ''} {x['message'][:90]}".strip(),
+                   "where": f"{x['file']}:{x['line']}", "fingerprint": x["fingerprint"], "rule": x["rule"]}
+                  for x in by_agent.get(p["to"], []) if x["rule"] in RADIUS_RULES[w["blast_radius"]]]
+        chains.append({"agent": p["from"], "exposure": u["effective_exposure"], "entry": u["effective_why"],
+                       "blast_radius": w["blast_radius"], "severity": CHAIN_SEV[w["blast_radius"]], "steps": steps,
+                       "requires": "any", "where": p["where"], "container": w.get("container") and
+                       f"through {p['to']}, which runs in {w['container']['workload']}", "via": p["to"]})
+    return [{k: e[k] for k in ("from", "to", "where", "kind", "guarded", "guard")} for e in g["edges"]]
+
+
+def posture(repo: str, findings: list[dict] | None = None, container_surface: dict | None = None,
+            web_surface: dict | None = None) -> dict:
     """Always recomputed from a full check of the working tree; a scan file passed in is only compared."""
     idx = S.collect(repo)
+    web, web_summary = web_index(web_surface, Path(idx.root))
     given = findings
     findings = S.check(idx)
     stale = 0
@@ -327,7 +622,10 @@ def posture(repo: str, findings: list[dict] | None = None, container_surface: di
     for agent, row in sorted(rows.items()):
         recs = row.get("recs", [])
         fs = by_agent.get(agent, [])
-        exp, why = exposure_of(idx, agent, recs, findings, files=row.get("files"))
+        trace: list = []
+        exp, why = exposure_of(idx, agent, recs, findings, files=row.get("files"), web=web, trace=trace)
+        if web_summary is not None and web:
+            web_summary["routes_matched"] += len(trace)
         effective, eff_why = exp, why
         if row["legs"]["untrusted_input"] and EXPOSURE_ORDER.index(exp) < EXPOSURE_ORDER.index("public_unauth") \
                 and exp != "dev_only":
@@ -349,9 +647,19 @@ def posture(repo: str, findings: list[dict] | None = None, container_surface: di
                                                                  agent.startswith(w["context"].rstrip("/") + "/"))]
             if hits:
                 best = max(hits, key=lambda w: 0 if w["context"] in (".", "") else w["context"].count("/") + 1)
+                ecls, ewhy = egress_class(best)
                 container = {"workload": best["workload"], "blast_radius": best["blast_radius"],
                              "egress": best.get("egress"), "non_root": best.get("non_root"),
-                             "cloud_identity": best.get("cloud_identity")}
+                             "cloud_identity": best.get("cloud_identity"), "kind": best.get("kind"),
+                             "egress_class": ecls,
+                             "egress_evidence": f"container-hardening: {best['workload']} egress "
+                                                f"'{best.get('egress')}' ({ewhy})"
+                                                + (f" at {best['file']}:{best['line']}" if best.get("file") else "")}
+        constrained = bool(container and container["egress_class"] == "constrained")
+        if constrained:
+            for s in steps:
+                if s["rule"] in SSRF_RULES:
+                    s["egress_constrained"] = True
         tools = []
         for t in recs:
             tf = [f for f in fs if f.get("tool") == t.name]
@@ -359,31 +667,63 @@ def posture(repo: str, findings: list[dict] | None = None, container_surface: di
                           "model_params": t.model_params, "injected_params": t.injected, "caller_params": t.caller,
                           "schema": sorted(t.schema_params) if t.schema_params is not None else None,
                           "caps": sorted(t.caps), "findings": sorted({f["rule"] for f in tf})})
-        agents.append({"agent": agent, "kind": "tools" if row["tools"] else "app", "where": row["where"],
-                       "tools": tools, "exposure": exp, "exposure_why": why,
-                       "effective_exposure": effective, "effective_why": eff_why, "trifecta": row["legs"],
-                       "trifecta_complete": row["complete"], "blast_radius": radius, "container": container,
-                       "findings": len(fs)})
+        exfil = row["legs"]["exfil"]
+        egress = None
+        if container:
+            egress = {"class": container["egress_class"], "evidence": container["egress_evidence"],
+                      "exfil_legs_constrained": [x for x in exfil if constrained and not CLIENT_SIDE_EXFIL.match(x)],
+                      "exfil_legs_not_constrained": [x for x in exfil if not constrained or CLIENT_SIDE_EXFIL.match(x)]}
+        a_row = {"agent": agent, "kind": "tools" if row["tools"] else "app", "where": row["where"],
+                 "tools": tools, "exposure": exp, "exposure_why": why,
+                 "effective_exposure": effective, "effective_why": eff_why, "trifecta": row["legs"],
+                 "trifecta_complete": row["complete"], "blast_radius": radius, "container": container,
+                 "findings": len(fs), "egress_constrained": constrained if container else None, "egress": egress}
+        if web is not None:
+            a_row["web_routes"] = trace
+        agents.append(a_row)
         if radius in CHAIN_SEV and effective != "dev_only":
             sev = CHAIN_SEV[radius]
             note = None
+            cloud_path = False
             if container and radius == "cloud_or_host":
                 note = (f"the agent runs in {container['workload']} (container-hardening blast radius "
                         f"{container['blast_radius']}, egress {container.get('egress')})")
                 if container["blast_radius"] in ("host", "cluster", "cloud"):
                     note += f": a tool RCE or SSRF here continues to the {container['blast_radius']}"
+                if container["egress_class"] == "unrestricted" and container.get("cloud_identity"):
+                    cloud_path = True
+                    note += (f". Cloud-account path: egress is unrestricted and the workload runs as "
+                             f"{container['cloud_identity']}, so a tool RCE or SSRF can take that identity's "
+                             "credentials (instance metadata or the projected token) and act in the cloud account "
+                             "with the role's permissions; contain the tool and rotate the role")
+            if constrained:
+                ssrf = [s["where"] for s in steps if s.get("egress_constrained")]
+                out_legs = egress["exfil_legs_constrained"]
+                note = ((note + ". ") if note else f"the agent runs in {container['workload']}: ") + (
+                    f"egress is constrained ({container['egress_evidence']}): "
+                    + (f"the SSRF step(s) at {', '.join(ssrf)} reach only what the policy allows; " if ssrf else "")
+                    + (f"the trifecta's server-side way out ({', '.join(out_legs[:3])}) is limited the same way; "
+                       if out_legs else "")
+                    + ("Markdown or HTML rendered in the user's browser isn't; " if egress["exfil_legs_not_constrained"]
+                       else "")
+                    + "priority unchanged: an allowed host can still receive data, so confirm the policy blocks "
+                      "169.254.169.254 and isn't 0.0.0.0/0")
             chains.append({"agent": agent, "exposure": effective, "entry": eff_why, "blast_radius": radius,
                            "severity": sev, "steps": steps, "requires": "any", "where": row["where"],
-                           "container": note})
+                           "container": note, "egress_constrained": constrained if container else None,
+                           "cloud_account_path": cloud_path})
+    handoffs = handoff_chains(idx, findings, rows, agents, by_agent, chains)
     sdk = sorted({s.split(":")[0] for s in idx.llm_signal})
+    pkgs, services = agent_packages(idx, agents, rows)
     rag = [f"{f['file']}:{f['line']}" for f in findings if f["rule"] == "vector-query-unscoped"]
     return {"repo": str(idx.root), "generated_by": f"llm-app-hardening {S.VERSION}",
             "inventory": {"signals": idx.llm_signal[:40], "files_with_llm_signal": sdk,
                           "tools": len(idx.tools), "prompt_files": sorted(idx.prompts),
                           "mcp_configs": sorted(idx.mcp_configs), "unscoped_vector_queries": rag,
                           "human_approval": idx.hitl[:20], "multi_tenant": idx.multi_tenant,
-                          "markdown_images_restricted": idx.img_restricted},
-            "agents": agents, "chains": chains, "scan_mismatch": stale,
+                          "markdown_images_restricted": idx.img_restricted, "frameworks": frameworks(idx)},
+            "agents": agents, "chains": chains, "handoffs": handoffs, "scan_mismatch": stale,
+            "agent_packages": pkgs, "cve_profile_services": services, "web_surface": web_summary,
             "matrix_template": [{"tool": t["tool"], "where": t["where"], "agent": a["agent"],
                                  "auth_injected": "server" if t["caller_params"] and not
                                  any(R.AUTH_NAME.search(p) for p in t["model_params"]) else "unknown",
@@ -422,6 +762,24 @@ def to_md(s: dict) -> str:
             L.append(f"| {t['tool']} | `{t['where']}` | {', '.join(t['model_params']) or '—'} | "
                      f"{', '.join(t['injected_params']) or '—'} | {', '.join(t['caps']) or '—'} | "
                      f"{', '.join(t['findings']) or '—'} |")
+    w = s.get("web_surface")
+    if w:
+        L += ["", "## Web surface join (web-app-hardening)", "",
+              w.get("skipped") or f"{w['routes_matched']} route(s) that reach an agent matched in its table of "
+                                  f"{w['routes']}. {w['csp_note']}."]
+    if s.get("agent_packages"):
+        L += ["", "## Packages imported by public or trifecta agents", "",
+              "| Agent | Package | Version | Lockfile | Imported at |", "| --- | --- | --- | --- | --- |"]
+        for a in s["agent_packages"]:
+            L += [f"| {a['agent']} | {p['name']} ({p['ecosystem']}) | {p['version']} | `{p['manifest']}:{p['line']}` | "
+                  f"`{p['where']}` |" for p in a["packages"]]
+    if s.get("cve_profile_services"):
+        L += ["", "cve-triage exposure profile entries for these lockfiles (paste into cve-profile.toml, then set "
+              "the owner):", "", "```toml"]
+        for v in s["cve_profile_services"]:
+            L += ["[[service]]", f'name = "{v["name"]}"', f'path = "{v["path"]}"', f'exposure = "{v["exposure"]}"',
+                  "ai_agent_runtime = true", 'owner = ""', ""]
+        L += ["```"]
     return "\n".join(L) + "\n"
 
 
@@ -430,6 +788,7 @@ def main(argv=None):
     ap.add_argument("--repo", required=True)
     ap.add_argument("--scan")
     ap.add_argument("--container-surface", help="container-hardening surface.json for the same repo")
+    ap.add_argument("--web-surface", help="web-app-hardening surface.py --format json output for the same repo")
     ap.add_argument("--format", choices=["json", "md"], default="json")
     ap.add_argument("--out")
     ap.add_argument("--include-tests", action="store_true")
@@ -441,7 +800,10 @@ def main(argv=None):
         import lah_ci
         findings = lah_ci.load_jsonl(a.scan)
     cs = json.loads(Path(a.container_surface).read_text()) if a.container_surface else None
-    s = posture(a.repo, findings, cs)
+    ws = json.loads(Path(a.web_surface).read_text()) if a.web_surface else None
+    s = posture(a.repo, findings, cs, ws)
+    if s.get("web_surface") and s["web_surface"].get("skipped"):
+        print(f"warn: --web-surface not used: {s['web_surface']['skipped']}", file=sys.stderr)
     if s["scan_mismatch"]:
         print(f"warn: {s['scan_mismatch']} finding(s) in {a.scan} aren't in the working tree any more; rescan",
               file=sys.stderr)
