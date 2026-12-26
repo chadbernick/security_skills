@@ -109,7 +109,7 @@ All five test suites are offline and need only Python. One cve-triage test also 
 ```bash
 python3 -m unittest discover -s skills/cve-triage/tests          # 175 tests
 python3 -m unittest discover -s skills/web-app-hardening/tests   # 149 tests
-python3 -m unittest discover -s skills/llm-app-hardening/tests   # 84 tests
+python3 -m unittest discover -s skills/llm-app-hardening/tests   # 97 tests
 python3 -m unittest discover -s skills/container-hardening/tests # 66 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 120 tests
 ```

@@ -49,11 +49,17 @@ Rules cover:
 ```
 python3 scripts/scan.py --repo . --out reports/scan.jsonl
 python3 scripts/surface.py --repo . --scan reports/scan.jsonl --out reports/surface.json
-python3 scripts/report.py --scan reports/scan.jsonl --surface reports/surface.json --repo . --out reports/report.md
-python3 scripts/mkpatch.py --repo . --edits reports/edits.json --out reports/fix.patch
+python3 scripts/report.py --scan reports/scan.jsonl --surface reports/surface.json --repo . --out reports/report.md \
+    --plan reports/remediation-plan.json
+python3 scripts/mkpatch.py --repo . --from-plan reports/remediation-plan.json --out reports/auto.patch --verify
+python3 scripts/mkpatch.py --repo . --edits reports/edits.json --out reports/fix.patch --verify
 ```
 
 `--deps` sends lockfile package names and versions to api.osv.dev; nothing else leaves the machine. Secrets are never printed: every output shows file, line and kind with the value as `[REDACTED]`.
+
+## Handoff to an auto-remediation agent
+
+`--plan` writes a machine-readable work order: every open item with its computed priority and exposure, whether an automated tool may apply the fix (`autonomy: agent`) or a person reviews it, who can write the change (the skill itself, an LLM for review, or nobody), the skill's exact edit for the few auto-safe rules, the locations that change together, and the step that breaks each chain first. If the repo holds text aimed at an AI (planted instructions, hidden Unicode, tool poisoning), the plan sets `auto_remediate_blocked` and no LLM-drafted change may be made; deterministic fixes still may. `mkpatch.py --verify` applies a patch to a temporary copy and fails if a target still fires, a new finding appears or a file no longer parses.
 
 ## Tests and benchmark
 

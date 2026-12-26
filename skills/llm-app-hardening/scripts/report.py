@@ -16,7 +16,14 @@ effective exposure: an agent that reads untrusted content is public, whoever its
 
 Usage
   report.py --scan S.jsonl [--surface surface.json] [--triage T.jsonl] [--tools agent-tools.jsonl] --repo DIR
-            [--out report.md] [--sarif report.sarif] [--fail-on P0|P1]
+            [--out report.md] [--sarif report.sarif] [--plan remediation-plan.json] [--fail-on P0|P1]
+
+--plan writes the machine-readable work order for a person or an auto-remediation tool (remediation-plan/v1):
+every open item with its computed priority and exposure, verdict, autonomy (agent / human), who can draft the fix
+(deterministic / agent / none), change class, the skill's exact edit where it has one, the locations that change
+together, and each chain with the step that breaks it first. If the repo holds text aimed at an AI (planted
+instructions, hidden Unicode, tool poisoning, a prompt-injection triage record), auto_remediate_blocked is true and
+no LLM-drafted change may be made; deterministic fixes still may. No repo prose is copied into the plan.
   report.py --fleet DIR [--format md|json|csv] [--out FILE] [--fail-on P0|P1]
 """
 from __future__ import annotations
@@ -52,6 +59,7 @@ MATRIX = {  # the agent's tool authorization verdicts (cookbook/triage.md)
     "unapproved-action": ("high", "CWE-862", "the tool has an external or destructive effect with no human approval"),
     "exfil-path": ("high", "CWE-201", "the tool can send data to a destination the model chooses"),
 }
+HUMAN_REASON = "a person reviews the change: it touches security logic, a trust decision or behavior users depend on"
 CONTROL = {  # one containment line per cookbook (cookbook/under-attack.md has the detail)
     "tool-authz": "disable the tool or scope it to the session user now; review tool-call logs for other users' ids",
     "sql-in-tools": "disable the tool; run the agent's DB user read-only; check query logs",
@@ -206,6 +214,77 @@ def matrix_items(rows, repo):
                       "note": r.get("note"), "cookbook": "tool-authz" if v in ("confused-deputy", "cross-tenant")
                       else "human-approval" if v == "unapproved-action" else "indirect-injection", "verdict": v})
     return items, rejected, unknown
+
+
+PLAN_SCHEMA = "security-skills/remediation-plan/v1"
+GATE_RULES = {"prompt-injection-text", "hidden-unicode", "tool-poisoning"}
+AUTONOMY_RANK = {("agent", "deterministic"): 0, ("human", "deterministic"): 1, ("human", "agent"): 2,
+                 ("human", "none"): 3}
+
+
+def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
+    """The remediation-plan/v1 document (docs: SKILL.md Output contract)."""
+    import datetime as dt
+    open_ = [f for f in findings if priority(f) is not None]
+    gate = sorted({f"{f['file']}:{f['line']}" for f in open_ if f["rule"] in GATE_RULES} |
+                  {x["where"] for x in injections})
+    items = []
+    for f in open_:
+        t = f.get("triage") or {}
+        it = {k: f.get(k) for k in ("fingerprint", "rule", "severity", "file", "line", "tool", "cookbook",
+                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related")}
+        it.update(priority=priority(f), exposure=t.get("exposure") or assumed_exposure(f),
+                  verdict=t.get("verdict") or "untriaged", evidence=t.get("evidence"), chain_ids=[])
+        it["autonomy"] = it["autonomy"] or "human"
+        it["draft"] = it["draft"] or "agent"
+        it["draft_allowed"] = not (gate and it["draft"] == "agent")
+        if f.get("tool"):
+            it["regression_test"] = "cookbook/regression-tests.md"
+        items.append({k: v for k, v in it.items() if v is not None})
+    for x in injections:
+        items.append({"fingerprint": S.fingerprint(x["rule"], x["file"], x["excerpt"]), "rule": x["rule"],
+                      "severity": "high", "priority": "P1", "file": x["file"], "line": x["line"],
+                      "exposure": "public_unauth", "verdict": "confirmed", "autonomy": "human", "draft": "none",
+                      "change_class": "local", "cookbook": "triage", "chain_ids": [], "draft_allowed": False,
+                      "autonomy_reason": "text aimed at an AI was found in the repo: investigate who added it"})
+    for x in matrix:
+        items.append({"fingerprint": S.fingerprint(x["rule"], x["file"], x["tool"] or ""), "rule": x["rule"],
+                      "severity": x["severity"], "priority": x["priority"], "file": x["file"], "line": x["line"],
+                      "tool": x["tool"], "exposure": x["exposure"], "verdict": x["verdict"], "autonomy": "human",
+                      "draft": "agent", "change_class": "local", "cookbook": x["cookbook"], "chain_ids": [],
+                      "draft_allowed": not gate, "autonomy_reason": HUMAN_REASON})
+    by_fp = {i["fingerprint"]: i for i in items}
+    out_chains = []
+    for c in chains:
+        fl = (c["where"].rsplit(":", 1) + ["1"])[0]
+        cid = S.fingerprint(c["rule"], fl, c["agent"] + c["radius"])
+        steps = [s["fingerprint"] for s in c["steps"] if s.get("fingerprint") in by_fp]
+        for fp in steps:
+            by_fp[fp]["chain_ids"].append(cid)
+        first, why = None, None
+        if steps:
+            first = min(steps, key=lambda fp: (AUTONOMY_RANK.get((by_fp[fp]["autonomy"], by_fp[fp]["draft"]), 4),
+                                               0 if by_fp[fp]["change_class"] == "local" else 1))
+            i = by_fp[first]
+            why = {0: "an auto-safe fix", 1: "the skill computes the exact edit", 2: "a local change an agent can "
+                   "draft for review"}.get(AUTONOMY_RANK.get((i["autonomy"], i["draft"]), 4), "the first step")
+            why = f"{why} ({i['rule']}); the chain stays open until every step is closed"
+        out_chains.append({"chain_id": cid, "agent": c["agent"], "blast_radius": c["radius"],
+                           "priority": c["priority"], "exposure": c["exposure"], "steps": steps,
+                           "break_first": first, "break_first_why": why})
+    order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
+    items.sort(key=lambda i: (order.get(i["priority"], 9), i["file"], i["line"]))
+    return {"schema": PLAN_SCHEMA, "skill": "llm-app-hardening", "version": S.VERSION,
+            "repo": str(repo) if repo else None, "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "auto_remediate_blocked": bool(gate),
+            "blocked_reason": (f"text aimed at an AI is in the repo ({', '.join(gate[:5])}"
+                               f"{' …' if len(gate) > 5 else ''}); an LLM agent working here is its target. Only "
+                               "deterministic fixes may run; route the rest to a person") if gate else None,
+            "untrusted_fields": ["items[].fix.new (derived from the repo line it replaces)"],
+            "counts": {"items": len(items), "auto_safe": sum(1 for i in items if i["autonomy"] == "agent"),
+                       "deterministic": sum(1 for i in items if i.get("fix")),
+                       "chains": len(out_chains)},
+            "items": items, "chains": out_chains}
 
 
 def _cell(x) -> str:
@@ -396,6 +475,7 @@ def main(argv=None):
     ap.add_argument("--repo")
     ap.add_argument("--out")
     ap.add_argument("--sarif")
+    ap.add_argument("--plan", help="write the remediation plan (remediation-plan/v1 JSON) here")
     ap.add_argument("--fleet", metavar="DIR")
     ap.add_argument("--format", choices=["md", "json", "csv"], default="md")
     ap.add_argument("--fail-on", choices=["P0", "P1"])
@@ -423,6 +503,18 @@ def main(argv=None):
     matrix, mrej, unknown = matrix_items(lah_ci.load_jsonl(a.tools), repo) if a.tools else ([], [], [])
     rejected += irej + crej + mrej
     _emit(build(findings, rejected, surface, chains, broken, injections, matrix, unknown, a.note), a.out)
+    for f in findings:  # the computed values, for SARIF and pipelines
+        t = f.get("triage") or {}
+        f["priority"] = priority(f)
+        f["exposure"] = t.get("exposure") or assumed_exposure(f)
+        f["verdict"] = t.get("verdict") or "untriaged"
+    if a.plan:
+        doc = remediation_plan(findings, chains, injections, matrix, repo)
+        Path(a.plan).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.plan).write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+        print(f"wrote {a.plan}: {doc['counts']['items']} item(s), {doc['counts']['auto_safe']} auto-safe"
+              + (" — auto-remediation BLOCKED: text aimed at an AI is in the repo" if doc["auto_remediate_blocked"]
+                 else ""), file=sys.stderr)
     if a.sarif:
         keep = []
         for f in findings:

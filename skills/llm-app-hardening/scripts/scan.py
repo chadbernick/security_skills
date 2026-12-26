@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lah_rules as R  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.7.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata", "evals", "integration_tests", "e2e",
              "test_data", "testing"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "env", "__pycache__",
@@ -156,6 +156,7 @@ def check(idx: R.Index) -> list[dict]:
                                  key=f"trifecta|{row['agent']}", scope="file", legs=legs))
     for f in out:
         f["fingerprint"] = fingerprint(f["rule"], f["file"], f.pop("_key", ""))
+        f.update(R.remediation(idx, f))
     return number_repeats(out)
 
 

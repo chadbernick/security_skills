@@ -9,6 +9,7 @@ deep, across modules). Sinks elsewhere in the app are web-app-hardening's job.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -137,6 +138,50 @@ RULES = {
                           "one agent has private data, untrusted content and a way to send data out"),
     "parse-error": _r("low", None, [], [], "triage", "the file couldn't be parsed; it wasn't checked"),
 }
+
+
+# Remediation handoff (documented in SKILL.md "Output contract"; the same contract across the security skills).
+# autonomy: agent = an automated tool may apply the fix under CI with no person reviewing the change; human = a
+#   person reviews it. agent only where a deterministic fixer exists, and only on the instances it handles.
+# draft: deterministic = the skill computes the exact edit; agent = an LLM agent may draft a patch for review;
+#   none = nothing to draft in the repo (rotate a key, change infrastructure or design, investigate).
+# change_class: local, key, remote, dependency, architecture (combined with +), as in the cookbooks.
+HUMAN = "a person reviews the change: it touches security logic, a trust decision or behavior users depend on"
+FIX = {
+    "mcp-auto-approve": ("agent", "deterministic", "local", "removing autoApprove only makes the client ask the "
+                         "user again; no code changes, and a rescan proves it"),
+    "hidden-unicode": ("agent", "deterministic", "local", "Unicode Tag characters have no legitimate use in "
+                       "source, prompts or docs; deleting them changes nothing a person can see"),
+    "model-unsafe-load": ("agent", "deterministic", "local", "weights_only=True is torch's default from 2.6, so "
+                          "adding it changes nothing on current torch; on older torch a checkpoint that needs "
+                          "pickled objects fails loudly in CI"),
+    "secret-in-prompt": ("human", "agent", "local+key", HUMAN + "; and the secret must be rotated"),
+    "hardcoded-secret": ("human", "agent", "local+key", "the secret must be rotated by its owner; moving it to a "
+                         "secret store changes deployment"),
+    "secret-in-mcp-config": ("human", "agent", "local+key", "the token must be rotated by its owner"),
+    "unsafe-fetch-ssrf": ("human", "agent", "local+remote", HUMAN + "; egress policy is infrastructure"),
+    "sql-agent-toolkit": ("human", "agent", "local+remote", HUMAN + "; the database role is infrastructure"),
+    "markdown-image-exfil": ("human", "agent", "local+remote", HUMAN + "; a CSP img-src is set where it's served"),
+    "mcp-remote-cleartext": ("human", "agent", "local+remote", "the server has to offer https first"),
+    "model-endpoint-cleartext": ("human", "agent", "local+remote", "the endpoint has to offer https first"),
+    "mcp-server-no-auth": ("human", "agent", "local+remote", HUMAN + "; clients need credentials"),
+    "dangerous-agent-tool": ("human", "agent", "local+architecture", "removing or sandboxing a built-in tool "
+                             "changes what the agent can do"),
+    "model-remote-code": ("human", "agent", "local+architecture", "the model's code has to be vendored and "
+                          "reviewed, or the model replaced"),
+    "lethal-trifecta": ("human", "none", "architecture", "breaking a leg means splitting agents or adding an "
+                        "approval step: a design decision"),
+    "prompt-injection-text": ("human", "none", "local", "someone planted or copied this text: find out who and "
+                              "where it goes before deleting it"),
+    "tool-poisoning": ("human", "none", "local", "a poisoned description is an incident to investigate; for a "
+                       "third-party server, drop or pin it"),
+    "parse-error": ("human", "none", "local", "fix the file so it can be checked"),
+}
+
+
+def fix_meta(rule: str) -> dict:
+    a, d, c, why = FIX.get(rule, ("human", "agent", "local", HUMAN))
+    return {"autonomy": a, "draft": d, "change_class": c, "why": why}
 
 
 class Finding(dict):
@@ -571,6 +616,7 @@ def _py_tools(idx, rel, tree, classes):
             rec.handler = handler
         if schema is not None:
             rec.schema_params = schema
+            rec.schema_at = (rel, line)
         if desc and not rec.description:
             rec.description = desc
         found[name] = rec
@@ -635,6 +681,7 @@ def _py_tools(idx, rel, tree, classes):
                         found[ks].handler = found[ks].handler or vn
                     else:
                         add(ks, n.lineno, vn, "dispatch")
+                    found[ks].dispatch_at = (rel, n.lineno)
         elif isinstance(n, ast.ClassDef) and any(re.search(r"Tool$", _dotted(b)) for b in n.bases):
             name = next((_const_str(s.value) for s in n.body if isinstance(s, (ast.Assign, ast.AnnAssign)) and
                          any(getattr(t, "id", None) == "name" for t in (s.targets if isinstance(s, ast.Assign)
@@ -2431,3 +2478,124 @@ def trifecta(idx: Index, findings: list[Finding]) -> list[dict]:
                      "where": g["where"] or f"{recs[0].file}:{recs[0].line}", "files": files,
                      "recs": recs})
     return rows
+
+
+# ============================================================ remediation handoff (per finding)
+
+def _file_text(idx: Index, rel: str) -> str | None:
+    if rel in idx.py:
+        return idx.py[rel][0]
+    if rel in idx.js:
+        return idx.js[rel][0]
+    if rel in idx.mcp_configs:
+        return idx.mcp_configs[rel][0]
+    return idx.prompts.get(rel, idx.corpus.get(rel))
+
+
+def _still_parses(rel: str, text: str) -> bool:
+    if rel.endswith(".py"):
+        try:
+            ast.parse(text)
+        except SyntaxError:
+            return False
+    elif rel.endswith(".json"):
+        try:
+            json.loads(text)
+        except ValueError:
+            return False
+    return True
+
+
+AUTO_APPROVE_PAIR = re.compile(r'\s*,\s*"(autoApprove|alwaysAllow|auto_approve)"\s*:\s*(\[[^\]\n]*\]|true)|'
+                               r'"(autoApprove|alwaysAllow|auto_approve)"\s*:\s*(\[[^\]\n]*\]|true)\s*,\s*')
+
+
+def deterministic_fix(idx: Index, f: dict) -> dict | None:
+    """The exact one-line edit for the instances a fixer handles, or None. The whole file must still parse after
+    it, and `old` is the line as it is now (the staleness guard)."""
+    text = _file_text(idx, f["file"])
+    if text is None:
+        return None
+    lines = text.splitlines(keepends=True)
+    i = f["line"] - 1
+    if not 0 <= i < len(lines):
+        return None
+    old = lines[i].rstrip("\r\n")
+    new = None
+    rule = f["rule"]
+    if rule == "hidden-unicode" and TAG_CHARS.search(old):
+        new = TAG_CHARS.sub("", old)
+    elif rule == "model-unsafe-load" and f["severity"] == "medium" and old.count("torch.load(") == 1 and \
+            "weights_only" not in old:
+        a = old.index("torch.load(") + len("torch.load")
+        b = match_paren(old, a)  # one past the closing paren, when it's on this line
+        seg = old[a:b]
+        if a < b <= len(old) and old[b - 1] == ")" and old[a + 1:b - 1].strip() and \
+                seg.count("(") == seg.count(")"):
+            new = old[:b - 1] + ", weights_only=True" + old[b - 1:]
+    elif rule == "mcp-auto-approve" and f["file"].endswith(".json"):
+        m = AUTO_APPROVE_PAIR.search(old)
+        if m:
+            new = old[:m.start()] + old[m.end():]
+    if new is None or new == old:
+        return None
+    after = "".join(lines[:i]) + new + lines[i][len(old):] + "".join(lines[i + 1:])
+    if not _still_parses(f["file"], after) or TAG_CHARS.search(new) or BIDI.search(new) or ZW_RUN.search(new):
+        return None
+    # the current line goes in as a hash, not as text: the plan is read by agents, and the line is repo text
+    # (for hidden-unicode it IS the hidden instruction). The applier hashes the line on disk and compares.
+    return {"file": f["file"], "line": f["line"], "old_sha256": hashlib.sha256(old.encode()).hexdigest(),
+            "new": new}
+
+
+def related_locations(idx: Index, f: dict) -> list[dict]:
+    """Places that change together with this finding's fix: the tool's registration or schema, its handler, and
+    where it's bound to an agent."""
+    if not f.get("tool"):
+        return []
+    recs = [r for r in idx.tools if r.name == f["tool"] and
+            (r.file == f["file"] or (getattr(r, "handler_at", None) or ("",))[0] == f["file"])]
+    recs = recs or [r for r in idx.tools if r.name == f["tool"]]
+    here = f"{f['file']}:{f['line']}"
+    out = []
+    for r in recs[:2]:
+        sa = getattr(r, "schema_at", None)
+        if sa:
+            out.append({"role": "schema", "where": f"{sa[0]}:{sa[1]}"})
+        dz = getattr(r, "dispatch_at", None)
+        out.append({"role": "dispatch" if dz == (r.file, r.line) else "registration", "where": f"{r.file}:{r.line}"})
+        h = getattr(r, "handler_at", None)
+        if h:
+            out.append({"role": "handler", "where": f"{h[0]}:{h[1]}"})
+        if dz and dz != (r.file, r.line):
+            out.append({"role": "dispatch", "where": f"{dz[0]}:{dz[1]}"})
+        names = {r.name, (r.handler or "").split(".")[-1]}
+        for b in _bindings(idx):
+            if b["names"] & names:
+                out.append({"role": "bound to agent", "where": f"{b['file']}:{b['line']}"})
+    seen, uniq = {here}, []
+    for x in out:
+        if x["where"] not in seen:
+            seen.add(x["where"])
+            uniq.append(x)
+    return uniq
+
+
+def remediation(idx: Index, f: dict) -> dict:
+    """autonomy / draft / change_class for this instance, its deterministic fix, and related locations. A rule's
+    `agent` autonomy holds only where the fixer produced an edit; elsewhere the instance is `human`."""
+    m = fix_meta(f["rule"])
+    out = {"autonomy": m["autonomy"], "autonomy_reason": m["why"], "draft": m["draft"],
+           "change_class": m["change_class"]}
+    if m["draft"] == "deterministic":
+        fx = deterministic_fix(idx, f)
+        if fx:
+            out["fix"] = fx
+        else:
+            out.update(autonomy="human", draft="agent", autonomy_reason="this instance isn't one the "
+                       "deterministic fixer handles (a multi-line call, an explicit opt-out, or the result "
+                       "wouldn't parse); a person reviews the change")
+    rel = related_locations(idx, f)
+    if rel:
+        out["related"] = rel
+    return out

@@ -6,20 +6,34 @@ Hand-written hunk headers (@@ -l,n +l,n @@) are easy to get wrong; here the agen
 replacement, and difflib computes the diff.
 
 Edits file (JSON list, or JSONL):
-  {"file": "routes/orders.js", "old": "<exact text, must occur once>", "new": "<replacement>", "why": "BOLA fix"}
+  {"file": "routes/orders.js", "old": "<exact text, must occur once>", "new": "<replacement>", "why": "BOLA fix",
+   "fingerprints": ["<scan fingerprint this fixes>"], "autonomy": "agent"|"human", "breaking_change": false,
+   "regression_test": "tests/test_orders_authz.py"}
   {"file": "test/orders.authz.test.js", "create": true, "new": "<whole new file>"}
 
+An edit that says "autonomy": "agent" must only fix findings whose autonomy is agent in a fresh scan: a drafting
+agent can't widen its own scope. Make one patch per tier (auto-safe fixes, then each review-gated change).
+
+--verify applies the patch to a temporary copy of the repo (the repo itself is never touched) and checks: it
+applies; changed Python and JSON files still parse; every target fingerprint is gone with nothing of the same rule,
+file and tool in its place; no new finding appears; and the chains the targets were steps of are broken or still
+open. It writes a JSON verdict (--verify-out) and exits 1 on any failure. It never runs the repo's code or tests.
+
 Usage
-  mkpatch.py --repo DIR --edits edits.json --out reports/llm-hardening-<date>.patch
+  mkpatch.py --repo DIR --edits edits.json --out reports/llm-hardening-<date>.patch [--verify [--verify-out F]]
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import difflib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -100,13 +114,157 @@ def build(repo: str, edits: list[dict]) -> tuple[str, list[str], Path]:
     return "".join(out), problems, top
 
 
+def edits_from_plan(repo: str, plan_path: str) -> tuple[list[dict], list[str]]:
+    """Edits for the plan's auto-safe items (autonomy agent, with the skill's deterministic fix). Each line is read
+    from disk and must hash to fix.old_sha256: if the file changed since the scan, the item is skipped."""
+    import hashlib
+    plan = json.loads(Path(plan_path).read_text())
+    root = Path(repo).resolve()
+    edits, skipped = [], []
+    for it in plan.get("items", []):
+        fx = it.get("fix")
+        if it.get("autonomy") != "agent" or not fx:
+            continue
+        p = (root / fx["file"]).resolve()
+        if not p.is_relative_to(root) or not p.is_file():
+            skipped.append(f"{fx['file']}: not a file in the repo")
+            continue
+        lines = p.read_text(errors="surrogateescape").splitlines()
+        i = int(fx["line"]) - 1
+        cur = lines[i] if 0 <= i < len(lines) else None
+        if cur is None or hashlib.sha256(cur.encode("utf-8", "surrogateescape")).hexdigest() != fx["old_sha256"]:
+            skipped.append(f"{fx['file']}:{fx['line']}: the line changed since the scan; rescan first")
+            continue
+        old = "\n".join(lines[max(0, i - 1):i + 2])  # with neighbours, so it occurs once
+        new = "\n".join(lines[max(0, i - 1):i] + [fx["new"]] + lines[i + 1:i + 2])
+        edits.append({"file": fx["file"], "old": old, "new": new, "why": f"{it['rule']} (deterministic fix)",
+                      "fingerprints": [it["fingerprint"]], "autonomy": "agent", "breaking_change": False})
+    return edits, skipped
+
+
+def _scan(repo: str) -> list[dict]:
+    import scan as S
+    return S.check(S.collect(repo))
+
+
+def scope_problems(repo: str, edits: list[dict], findings: list[dict] | None = None) -> list[str]:
+    """An edit marked autonomy agent may only fix agent-autonomy findings, and must name them."""
+    claimed = [e for e in edits if e.get("autonomy") == "agent"]
+    if not claimed:
+        return []
+    by_fp = {f["fingerprint"]: f for f in (findings if findings is not None else _scan(repo))}
+    out = []
+    for k, e in enumerate(edits, 1):
+        if e.get("autonomy") != "agent":
+            continue
+        fps = e.get("fingerprints") or []
+        if not fps:
+            out.append(f"edit {k}: autonomy agent needs the fingerprints it fixes")
+        for fp in fps:
+            f = by_fp.get(fp)
+            if f is None:
+                out.append(f"edit {k}: fingerprint {fp} isn't in a fresh scan (rescan, or the code changed)")
+            elif f.get("autonomy") != "agent":
+                out.append(f"edit {k}: {f['rule']} at {f['file']}:{f['line']} is autonomy {f.get('autonomy')}, "
+                           "so this edit is review-gated; mark it autonomy human and put it in its own patch")
+    return out
+
+
+SKIP_COPY = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next", "dist", "build", "target", ".tox",
+             ".mypy_cache", ".pytest_cache", "reports"}
+
+
+def _key(f):
+    return (f["rule"], f["file"], f.get("tool"))
+
+
+def verify(repo: str, patch: Path, top: Path, edits: list[dict]) -> dict:
+    """Apply the patch to a copy and compare scans and surfaces before and after."""
+    import surface as SF
+    root = Path(repo).resolve()
+    sub = os.path.relpath(root, top)
+    targets = sorted({fp for e in edits for fp in e.get("fingerprints") or []})
+    res = {"patch": str(patch), "targets": targets, "checks": {}, "ok": False}
+    before = _scan(str(root))
+    with tempfile.TemporaryDirectory(prefix="lah-verify-") as tmp:
+        copy = Path(tmp) / "repo"
+        shutil.copytree(top, copy, symlinks=True, ignore=shutil.ignore_patterns(*SKIP_COPY))
+        ap = subprocess.run(["git", *wah_ci.GIT_SAFE, "apply", "--whitespace=nowarn", str(patch)], cwd=str(copy),
+                            capture_output=True, text=True, timeout=120,
+                            env={**os.environ, "GIT_CEILING_DIRECTORIES": str(Path(tmp))})
+        res["checks"]["applies"] = ap.returncode == 0
+        if ap.returncode != 0:
+            res["error"] = ap.stderr.strip()[:500]
+            return res
+        bad = []
+        for e in edits:
+            p = copy / sub / e["file"]
+            if not p.exists():
+                continue
+            t = p.read_text(errors="surrogateescape")
+            try:
+                if p.suffix == ".py":
+                    ast.parse(t)
+                elif p.suffix == ".json":
+                    json.loads(t)
+            except (SyntaxError, ValueError) as x:
+                bad.append(f"{e['file']}: {x}")
+        res["checks"]["parses"] = not bad
+        if bad:
+            res["parse_errors"] = bad
+        after = _scan(str(copy / sub))
+        b_fp, a_fp = {f["fingerprint"]: f for f in before}, {f["fingerprint"] for f in after}
+        bk, ak = Counter(_key(f) for f in before), Counter(_key(f) for f in after)
+        still = []
+        for fp in targets:
+            f = b_fp.get(fp)
+            if f is None:
+                still.append(f"{fp}: not in the scan before the patch")
+            elif fp in a_fp or ak[_key(f)] >= bk[_key(f)]:
+                still.append(f"{f['rule']} at {f['file']}:{f['line']} still fires")
+        res["checks"]["targets_closed"] = bool(targets) and not still
+        if not targets:
+            still.append("no target fingerprints given in the edits")
+        if still:
+            res["still_open"] = still
+        new = [{"rule": f["rule"], "file": f["file"], "line": f["line"], "tool": f.get("tool")}
+               for f in after if ak[_key(f)] > bk[_key(f)] and f["fingerprint"] not in b_fp]
+        res["checks"]["no_new_findings"] = not new
+        if new:
+            res["new_findings"] = new
+        sb, sa = SF.posture(str(root), before), SF.posture(str(copy / sub), after)
+        open_after = {(c["agent"], c["blast_radius"]) for c in sa["chains"]}
+        chains = []
+        for c in sb["chains"]:
+            if {s["fingerprint"] for s in c["steps"]} & set(targets):
+                chains.append({"agent": c["agent"], "blast_radius": c["blast_radius"],
+                               "status": "open" if (c["agent"], c["blast_radius"]) in open_after else "broken"})
+        res["chains"] = chains
+    res["ok"] = all(res["checks"].values())
+    return res
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", required=True)
-    ap.add_argument("--edits", required=True)
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--edits")
+    src.add_argument("--from-plan", metavar="PLAN", help="build the patch from the plan's auto-safe items")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--verify", action="store_true", help="apply to a temporary copy and rescan (see above)")
+    ap.add_argument("--verify-out", help="write the verification verdict (JSON) here")
     a = ap.parse_args(argv)
-    text, problems, top = build(a.repo, load_edits(a.edits))
+    if a.from_plan:
+        edits, skipped = edits_from_plan(a.repo, a.from_plan)
+        for x in skipped:
+            print(f"skip: {x}", file=sys.stderr)
+        if not edits:
+            print("error: no auto-safe item with a current deterministic fix in the plan", file=sys.stderr)
+            return 1
+    else:
+        edits = load_edits(a.edits)
+    text, problems, top = build(a.repo, edits)
+    problems += scope_problems(a.repo, edits)
     for p in problems:
         print(f"error: {p}", file=sys.stderr)
     if problems:
@@ -127,6 +285,20 @@ def main(argv=None):
         return 1
     print(f"wrote {a.out}; git apply --check passed from {top}. Nothing was applied: review it, then run "
           f"`git apply {a.out}` there.", file=sys.stderr)
+    if a.verify:
+        res = verify(a.repo, out, top, edits)
+        if a.verify_out:
+            Path(a.verify_out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.verify_out).write_text(json.dumps(res, indent=2) + "\n")
+        for k, v in res["checks"].items():
+            print(f"  {'ok ' if v else 'FAIL'} {k}", file=sys.stderr)
+        for k in ("still_open", "new_findings", "parse_errors"):
+            for x in res.get(k, []):
+                print(f"       {k}: {x}", file=sys.stderr)
+        for c in res.get("chains", []):
+            print(f"  chain {c['agent']} -> {c['blast_radius']}: {c['status']}", file=sys.stderr)
+        print("verify: " + ("passed" if res["ok"] else "FAILED"), file=sys.stderr)
+        return 0 if res["ok"] else 1
     return 0
 
 
