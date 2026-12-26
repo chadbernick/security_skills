@@ -426,7 +426,7 @@ pre.fleet-loop{margin:12px 0 0;background:var(--plane);border:1px solid var(--ri
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">LLM app hardening skill · v0.7.0</p>
+    <p class="kicker">LLM app hardening skill · v0.7.1</p>
     <h1 id="hero-title" data-text="The model is not a security boundary. Whoever writes its input writes its tool calls.">The model is not a security boundary. Whoever writes its input writes its tool calls.</h1>
     <p class="lead one">A tool's arguments are written by whoever puts text in front of the model. That is the user, and also anyone who plants instructions in a web page, email, ticket or document the agent reads. So the questions are about the code around the model: <span class="kw-g">whose data each tool touches and who decided</span>, what a tool argument can reach (SQL, a shell, the filesystem, <code>169.254.169.254</code>), and whether one agent can read private data, read untrusted content and send data out. This skill answers them for an LLM, agent, RAG or MCP app's own code and writes a <span class="kw-g">ranked fix plan</span> with containment steps, a checked patch and regression tests.</p>
     <figure class="fig reveal">
@@ -857,7 +857,7 @@ REPORT --fleet reports/ --out reports/fleet.md      # or --format json / csv; --
     <div class="sub">
       <span class="num reveal">9.1</span>
       <h3 class="reveal">Measured on apps built to be broken.</h3>
-      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.7.0, 2026-12-24). <span class="kw-g">32 of 32</span> code-visible weaknesses found on the three real apps; 4 more need the agent.</p>
+      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.7.1, 2026-12-26). <span class="kw-g">32 of 32</span> code-visible weaknesses found on the three real apps; 4 more need the agent.</p>
       <figure class="fig reveal">
         <div class="ebars">
           <div class="ebar" style="--i:0"><span class="k">DVLA</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">4 of 4</span></div>
@@ -935,9 +935,10 @@ const RADIUS_RULES = {
   cross_tenant_data: new Set(['tool-no-authz', 'tool-identity-from-model', 'sql-string-built', 'path-join-unsafe',
                               'vector-query-unscoped', 'memory-unscoped', 'sql-agent-toolkit']),
   account_takeover_or_action: new Set(['tool-action-no-approval', 'mcp-auto-approve', 'lethal-trifecta',
-                                       'llm-output-to-sink', 'markdown-image-exfil', 'tool-poisoning']),
+                                       'llm-output-to-sink', 'markdown-image-exfil', 'tool-poisoning',
+                                       'mcp-localhost-rebinding', 'model-endpoint-cleartext']),
   prompt_or_cost: new Set(['secret-in-prompt', 'prompt-as-access-control', 'agent-loop-unbounded', 'llm-call-unbounded',
-                           'untrusted-in-system-prompt', 'prompt-injection-text']),
+                           'untrusted-in-system-prompt', 'prompt-injection-text', 'hidden-unicode']),
 };
 const CHAIN_SEV = { cloud_or_host: 'critical', cross_tenant_data: 'critical', account_takeover_or_action: 'high' };
 const RULES = {  // the rules the simulator can produce, from RULES in lah_rules.py

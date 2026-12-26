@@ -280,7 +280,7 @@ def remediation_plan(findings, chains, injections, repo) -> dict:
         it["autonomy_reason"] = it["autonomy_reason"] or HUMAN_REASON
         if it["autonomy"] == "agent" and not it.get("fix"):
             it.update(autonomy="human", draft="agent", autonomy_reason=HUMAN_REASON)
-        it["draft_allowed"] = not (gate and it["draft"] == "agent")
+        it["draft_allowed"] = it["draft"] == "deterministic" or (it["draft"] == "agent" and not gate)
         items.append({k: v for k, v in it.items() if v is not None})
     for x in injections:
         items.append({"fingerprint": S.fingerprint(x["rule"], x["file"], x["excerpt"]), "rule": x["rule"],

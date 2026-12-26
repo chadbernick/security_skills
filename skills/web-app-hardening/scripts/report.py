@@ -245,7 +245,7 @@ def remediation_plan(findings, injections, authz, repo) -> dict:
         it["autonomy_reason"] = it["autonomy_reason"] or meta["why"]
         it["draft"] = it["draft"] or ("agent" if meta["draft"] == "deterministic" else meta["draft"])
         it["change_class"] = it["change_class"] or meta["change_class"]
-        it["draft_allowed"] = not (gate and it["draft"] == "agent")
+        it["draft_allowed"] = it["draft"] == "deterministic" or (it["draft"] == "agent" and not gate)
         if f["cookbook"] in REGRESSION_COOKBOOKS:
             it["regression_test"] = "cookbook/regression-tests.md"
         items.append({k: v for k, v in it.items() if v is not None})

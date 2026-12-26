@@ -262,10 +262,18 @@ def exposure_of(idx, agent, recs, findings, files=None) -> tuple[str, str]:
                 used = _imported_from(idx.py[rel][1], files)
                 fns = {n.lineno: n for n in ast.walk(idx.py[rel][1])
                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
-                routes = [r for r in routes if r[0] in fns and used &
-                          {x.id for x in ast.walk(fns[r[0]]) if isinstance(x, ast.Name)} |
-                          {x.value.id for x in ast.walk(fns[r[0]]) if isinstance(x, ast.Attribute) and
-                           isinstance(x.value, ast.Name)} & used]
+
+                def names_in(fn):
+                    return {x.id for x in ast.walk(fn) if isinstance(x, ast.Name)} | \
+                        {x.value.id for x in ast.walk(fn) if isinstance(x, ast.Attribute) and
+                         isinstance(x.value, ast.Name)}
+                # module functions that reach the agent, directly or through local helpers (/chat ->
+                # handle_chat() -> run_agent()), three calls deep
+                by_name = {f.name: f for f in fns.values()}
+                reach = set(used)
+                for _ in range(3):
+                    reach |= {nm for nm, f in by_name.items() if names_in(f) & reach}
+                routes = [r for r in routes if r[0] in fns and names_in(fns[r[0]]) & reach]
         elif rel in idx.js:
             routes = js_routes(LONG_STR.sub(lambda m: " " * len(m.group(0)), idx.js[rel][1]), nx_mw)
             has_routes = bool(routes)

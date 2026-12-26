@@ -181,7 +181,8 @@ def chain_items(surface, findings, records, repo):
                       "entry": t.get("entry") or "", "radius": t.get("blast_radius") or "?",
                       "steps": [{"what": x, "where": ""} for x in t.get("steps") or []], "where": f"{f}:{ln}",
                       "priority": PRIORITY["critical"][EXPOSURES.index(e)], "cookbook": "under-attack",
-                      "source": "agent", "note": t.get("note")})
+                      "source": "agent", "note": t.get("note"),
+                      "evidence_refs": [f"{a}:{b}" for a, b in lah_ci.evidence_refs(t.get("evidence"))]})
     return items, broken, rejected
 
 
@@ -237,7 +238,7 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
                   verdict=t.get("verdict") or "untriaged", evidence=t.get("evidence"), chain_ids=[])
         it["autonomy"] = it["autonomy"] or "human"
         it["draft"] = it["draft"] or "agent"
-        it["draft_allowed"] = not (gate and it["draft"] == "agent")
+        it["draft_allowed"] = it["draft"] == "deterministic" or (it["draft"] == "agent" and not gate)
         if f.get("tool"):
             it["regression_test"] = "cookbook/regression-tests.md"
         items.append({k: v for k, v in it.items() if v is not None})
@@ -259,6 +260,11 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
         fl = (c["where"].rsplit(":", 1) + ["1"])[0]
         cid = S.fingerprint(c["rule"], fl, c["agent"] + c["radius"])
         steps = [s["fingerprint"] for s in c["steps"] if s.get("fingerprint") in by_fp]
+        if c.get("source") == "agent":
+            # the agent's own chain record: its steps are prose (not copied in) and its evidence is file:line
+            # references; the findings at those lines are its steps where the scan has them
+            refs = set(c.get("evidence_refs") or [])
+            steps = [i["fingerprint"] for i in items if f"{i['file']}:{i['line']}" in refs]
         for fp in steps:
             by_fp[fp]["chain_ids"].append(cid)
         first, why = None, None
@@ -269,8 +275,12 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
             why = {0: "an auto-safe fix", 1: "the skill computes the exact edit", 2: "a local change an agent can "
                    "draft for review"}.get(AUTONOMY_RANK.get((i["autonomy"], i["draft"]), 4), "the first step")
             why = f"{why} ({i['rule']}); the chain stays open until every step is closed"
+        if c.get("source") == "agent" and not steps:
+            why = ("an agent-recorded chain whose evidence lines have no scan finding: a person picks the step to "
+                   "break from the evidence (cookbook/triage.md)")
         out_chains.append({"chain_id": cid, "agent": c["agent"], "blast_radius": c["radius"],
-                           "priority": c["priority"], "exposure": c["exposure"], "steps": steps,
+                           "priority": c["priority"], "exposure": c["exposure"], "source": c.get("source", "surface"),
+                           "evidence": c.get("evidence_refs") or [], "steps": steps,
                            "break_first": first, "break_first_why": why})
     order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
     items.sort(key=lambda i: (order.get(i["priority"], 9), i["file"], i["line"]))

@@ -243,7 +243,10 @@ class MkpatchHandoff(unittest.TestCase):
     def test_agent_cannot_widen_its_scope(self):
         rc, err = self.mk([self.sqli_edit(autonomy="agent")])
         self.assertEqual(rc, 1)
-        self.assertIn("review-gated", err)
+        self.assertIn("can't mark an edit autonomy agent", err)
+        # scope_problems still binds an agent edit to the file of the fix it names (the check --from-plan relies on)
+        self.assertTrue(mkpatch.scope_problems(str(self.d), [{"file": "elsewhere.txt", "autonomy": "agent",
+                                                              "fingerprints": []}]))
 
     def test_verify_catches_the_classic_wrong_fix(self):
         # turning verification on with the key pasted inline closes one finding and opens another
@@ -310,3 +313,13 @@ class MkpatchHandoff(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerifyJsStructure(unittest.TestCase):
+    def test_structure_checker(self):
+        import mkpatch
+        for t in ("const a = `x ${b ? `y ${c}` : '}'} z`; // }\nconst r = /[}/]+\\//g; f(a / 2);\n",
+                  "#!/usr/bin/env node\nrouter.get('/a', (req, res) => res.json({ ok: [1, 2] }));\n"):
+            self.assertIsNone(mkpatch.js_syntax_problem(t), t)
+        for t in ("router.get('/a', (req, res) => {\n", "const s = 'unclosed;\n", "f({ a: 1 );\n"):
+            self.assertIsNotNone(mkpatch.js_syntax_problem(t), t)

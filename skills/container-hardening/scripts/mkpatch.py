@@ -392,6 +392,9 @@ def scope_problems(repo: str, edits: list[dict], findings: list[dict] | None = N
             f = by_fp.get(fp)
             if f is None:
                 out.append(f"edit {k}: fingerprint {fp} isn't in a fresh scan (rescan, or the files changed)")
+            elif (f.get("fix") or {}).get("file") != e.get("file"):
+                out.append(f"edit {k}: {f['rule']}'s fix is in {(f.get('fix') or {}).get('file') or f['file']}, not "
+                           f"{e.get('file')}; an auto-safe edit may only change the file of the fix it names")
             elif f.get("autonomy") != "agent":
                 out.append(f"edit {k}: {f['rule']} at {f['file']}:{f['line']} is autonomy {f.get('autonomy')}, "
                            "so this edit is review-gated; mark it autonomy human and put it in its own patch")
@@ -511,6 +514,10 @@ def main(argv=None):
             return 1
     else:
         edits = load_edits(a.edits) if a.edits else []
+        if any(e.get("autonomy") == "agent" for e in edits):
+            print("error: an --edits file can't mark an edit autonomy agent: auto-safe edits come only from "
+                  "--from-plan, which builds them from a fresh scan. Mark drafted edits autonomy human", file=sys.stderr)
+            return 1
     if a.suggest:
         sugg, notes = suggest(a.repo, wah_ci.load_jsonl(a.suggest))
         touched = {e.get("file") for e in edits}

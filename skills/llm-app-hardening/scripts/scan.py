@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lah_rules as R  # noqa: E402
 
-VERSION = "0.7.0"
+VERSION = "0.7.1"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata", "evals", "integration_tests", "e2e",
              "test_data", "testing"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "env", "__pycache__",
@@ -141,6 +141,8 @@ def check(idx: R.Index) -> list[dict]:
         out += R.analyze_prompt(rel, text)
     for rel, text in idx.corpus.items():
         out += R.analyze_corpus(rel, text)
+    for rel, text in idx.other.items():
+        out += R.analyze_other(rel, text)
     for rel, (text, doc) in idx.mcp_configs.items():
         out += R.analyze_mcp_config(rel, text, doc) + R.analyze_hidden(rel, text, strict=True)
     for row in R.trifecta(idx, out):

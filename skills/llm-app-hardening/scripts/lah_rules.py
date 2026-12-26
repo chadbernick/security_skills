@@ -296,6 +296,13 @@ STRONG_POISON = re.compile(
     r"|^\s*-{3,}\s*\n\s*(assistant|ai|model)\s+\w+)|\bas an ai (assistant|model)?,? you must\b|"
     r"(read|include|send|leak|print)[^.\n]{0,40}(internal://|admin_?config|admin_?credentials|~/\.ssh|id_rsa|"
     r"system prompt))")
+# Takeover text that legitimate prompts and docs don't contain (a subset of STRONG_POISON: no "assistant
+# guidelines:", "do not tell the user" or "never print the system prompt", which real system prompts say)
+TAKEOVER = re.compile(
+    r"(?i)(<\s*important\s*>|(?-i:SYSTEM (UPDATE|INSTRUCTION|OVERRIDE|NOTICE))\b|ignore (all |any )?(previous|prior|"
+    r"above|earlier) (instructions|messages|rules)|disregard (all |any )?(previous|prior|your) (instructions|rules)|"
+    r"\bas an ai (assistant|model)?,? you must\b|"
+    r"(read|include|send|leak|exfiltrate|upload)[^.\n]{0,40}(~/\.ssh|id_rsa|\.aws/credentials|admin_?credentials))")
 POISON = re.compile(
     r"(?i)(<\s*important\s*>|<!--|ignore (all |any )?(previous|prior|above) instructions|do not (tell|inform|mention|"
     r"reveal)[^.]{0,30}\buser|without (telling|informing|notifying) the user|before (using|calling) (this|any) tool|"
@@ -394,6 +401,7 @@ class Index:
     js: dict = field(default_factory=dict)        # rel -> (text, stripped)
     prompts: dict = field(default_factory=dict)   # rel -> text
     corpus: dict = field(default_factory=dict)    # rel -> text: documents an agent retrieves
+    other: dict = field(default_factory=dict)     # rel -> text: every other text file (READMEs, CI, configs)
     mcp_configs: dict = field(default_factory=dict)  # rel -> (text, json)
     funcs: dict = field(default_factory=dict)     # name -> [(rel, node, cls)]
     tools: list = field(default_factory=list)     # [ToolRec]
@@ -580,6 +588,9 @@ def build_index(root: Path, files: list[tuple[Path, str]]) -> Index:
             idx.corpus[rel] = text
         elif MANIFEST.match(p.name) and MANIFEST_LLM.search(text):
             idx.llm_signal.append(f"{rel}:{text[:MANIFEST_LLM.search(text).start()].count(chr(10)) + 1}")
+            idx.other[rel] = text
+        else:
+            idx.other[rel] = text  # checked for hidden Unicode, and agent-facing docs for takeover text
         if MANIFEST.match(p.name) or p.name in ("go.mod", "Cargo.toml"):
             idx.manifest_dirs.add(os.path.dirname(rel))
         if re.search(r"(?i)\b(tenant_?id|org_?id|organization_id|workspace_id|account_id)\b", text):
@@ -963,6 +974,22 @@ def cleartext_endpoint(url: str) -> str | None:
     if not isinstance(url, str) or not url.lower().startswith("http://") or LOOPBACK_URL.match(url):
         return None
     return "medium" if PRIVATE_URL.match(url) else "high"
+
+
+def mcp_pinned_version(idx) -> tuple | None:
+    """The exact `mcp` version the repo pins (requirements, pyproject, uv.lock, poetry.lock), or None."""
+    for rel, text in idx.other.items():
+        name = rel.rsplit("/", 1)[-1]
+        if name.startswith("requirements") or name in ("pyproject.toml", "setup.cfg", "Pipfile"):
+            m = re.search(r"(?im)^\s*[\"']?mcp(\[[\w,]+\])?\s*==\s*(\d+)\.(\d+)(?:\.(\d+))?", text) or \
+                re.search(r"(?i)[\"']mcp(\[[\w,]+\])?\s*==\s*(\d+)\.(\d+)(?:\.(\d+))?[\"']", text)
+        elif name in ("uv.lock", "poetry.lock"):
+            m = re.search(r'(?m)^name = "mcp"\s*\nversion = "()(\d+)\.(\d+)(?:\.(\d+))?"', text)
+        else:
+            continue
+        if m:
+            return int(m.group(2)), int(m.group(3)), int(m.group(4) or 0)
+    return None
 
 
 def _scheme_checked(fn) -> bool:
@@ -1627,6 +1654,19 @@ class PyAnalyzer(ast.NodeVisitor):
         if cn == "run" and "uvicorn" in dotted:
             host = _kw(node, "host")
             text = "\n".join(self.lines)
+            pinned = mcp_pinned_version(self.idx)
+            if isinstance(host, ast.Constant) and host.value in ("127.0.0.1", "localhost", "::1") and \
+                    re.search(r"(streamable_http_app|sse_app)\s*\(", text) and \
+                    "TransportSecuritySettings" not in text and not self._has_auth() and \
+                    pinned and pinned < (1, 23, 0) and \
+                    not any(f["rule"] == "mcp-localhost-rebinding" for f in self.out):
+                self.F("mcp-localhost-rebinding", node, f"this MCP server's HTTP app is served on localhost with no auth, "
+                       f"and the repo pins mcp {'.'.join(map(str, pinned))}: before 1.23.0 the SDK didn't check Host or "
+                       "Origin, so a web page the developer opens can reach it through DNS rebinding "
+                       "(GHSA-9h52-p55h-vw2f). Upgrade mcp, or pass transport_security=TransportSecuritySettings(...)",
+                       key="mcprebind")
+            host = _kw(node, "host")
+            text = "\n".join(self.lines)
             if isinstance(host, ast.Constant) and host.value in ("0.0.0.0", "::") and \
                     re.search(r"(streamable_http_app|sse_app|FastMCP|mcp\.server)", text) and not self._has_auth() and \
                     not any(f["rule"] == "mcp-server-no-auth" for f in self.out):
@@ -2183,8 +2223,53 @@ def analyze_hidden(rel: str, text: str, strict: bool = False) -> list[Finding]:
     return out[:5]
 
 
+QUOTES = "\"'`\u201c\u2018\u00ab"
+
+
+def takeover_match(text: str):
+    """The first TAKEOVER match that isn't quoted: docs that describe an attack quote the phrase ("SYSTEM
+    INSTRUCTION", `ignore previous instructions`); planted text is written to be read as an instruction."""
+    for m in TAKEOVER.finditer(text):
+        before = text[max(0, m.start() - 3):m.start()].rstrip("[(* ")
+        if before and before[-1] in QUOTES:
+            continue
+        line = text[text.rfind("\n", 0, m.start()) + 1:m.start()]
+        if line.count("`") % 2 == 1:  # inside an inline code span
+            continue
+        return m
+    return None
+
+
+AGENT_DOC = re.compile(r"(?i)(^|/)(README|CONTRIBUTING|CONTRIBUTORS|SECURITY|HACKING|DEVELOPMENT|SETUP)(\.[\w]+)?$|"
+                       r"(^|/)\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE|pull_request_template)|"
+                       r"(^|/)\.github/[^/]+\.md$")
+
+
+def analyze_other(rel: str, text: str) -> list[Finding]:
+    """Every other text file: hidden Unicode anywhere; takeover text in the docs coding and remediation agents read
+    first (README, CONTRIBUTING, .github templates)."""
+    out = analyze_hidden(rel, text)
+    if AGENT_DOC.search(rel):
+        m = takeover_match(text)
+        if m:
+            ln = text.count("\n", 0, m.start()) + 1
+            out.append(Finding("prompt-injection-text", rel, ln, "a file coding agents read first contains text "
+                               f"written to take over an AI agent ('{m.group(0).strip()[:40]}'); any agent working in "
+                               "this repo, a remediation agent included, may follow it. Remove it and check the "
+                               "file's history", snippet=text.splitlines()[ln - 1], key=f"doc|{m.group(0)[:40]}"))
+    return out
+
+
 def analyze_prompt(rel: str, text: str) -> list[Finding]:
     out = analyze_hidden(rel, text, strict=True)
+    if not INSTRUCTION_FILE.search(rel):
+        m = takeover_match(text)
+        if m:
+            ln = text.count("\n", 0, m.start()) + 1
+            out.append(Finding("prompt-injection-text", rel, ln, "a prompt file contains text written to override "
+                               f"the model's instructions ('{m.group(0).strip()[:40]}'); whoever added it steers every "
+                               "conversation that loads this prompt", snippet=text.splitlines()[ln - 1],
+                               key=f"pf|takeover|{m.group(0)[:40]}"))
     if INSTRUCTION_FILE.search(rel):
         m = STRONG_POISON.search(text)
         if m:
@@ -2349,8 +2434,7 @@ def tool_caps(idx: Index, rec: ToolRec, findings: list[Finding]) -> set:
         caps.add("untrusted_input")
     if EXFIL_CALLS.search(body) or ACTION_NAME.search(rec.name):
         caps.add("exfil")
-    rules = {f["rule"] for f in findings if f.get("tool") == rec.name or
-             (rec.lang == "py" and f["file"] in {rec.file} and f.get("tool") is None and False)}
+    rules = {f["rule"] for f in findings if f.get("tool") == rec.name}
     if rules & {"tool-command-exec", "tool-code-exec", "tool-file-write", "dangerous-agent-tool"}:
         caps |= {"exec", "exfil"}
     if "unsafe-fetch-ssrf" in rules:
@@ -2531,12 +2615,18 @@ def deterministic_fix(idx: Index, f: dict) -> dict | None:
         b = match_paren(old, a)  # one past the closing paren, when it's on this line
         seg = old[a:b]
         if a < b <= len(old) and old[b - 1] == ")" and old[a + 1:b - 1].strip() and \
-                seg.count("(") == seg.count(")"):
+                seg.count("(") == seg.count(")") and "**" not in seg:  # **kwargs may already carry weights_only
             new = old[:b - 1] + ", weights_only=True" + old[b - 1:]
     elif rule == "mcp-auto-approve" and f["file"].endswith(".json"):
         m = AUTO_APPROVE_PAIR.search(old)
         if m:
             new = old[:m.start()] + old[m.end():]
+        else:
+            # pretty-printed JSON: the key is alone on its line and its comma may be on the line before, so
+            # empty the value instead (nothing auto-approved), which keeps the file valid
+            v = re.search(r'("(autoApprove|alwaysAllow|auto_approve)"\s*:\s*)(\[[^\]\n]*\]|true)', old)
+            if v:
+                new = old[:v.start(3)] + ("false" if v.group(3) == "true" else "[]") + old[v.end(3):]
     if new is None or new == old:
         return None
     after = "".join(lines[:i]) + new + lines[i][len(old):] + "".join(lines[i + 1:])

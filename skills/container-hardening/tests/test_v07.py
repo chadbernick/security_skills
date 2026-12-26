@@ -274,7 +274,10 @@ class MkpatchHandoff(unittest.TestCase):
         rc, err = self.mk([{"file": "compose.yaml", "old": "    privileged: true\n", "new": "",
                             "autonomy": "agent", "fingerprints": [self.priv["fingerprint"]]}])
         self.assertEqual(rc, 1)
-        self.assertIn("review-gated", err)
+        self.assertIn("can't mark an edit autonomy agent", err)
+        # scope_problems still binds an agent edit to the file of the fix it names (the check --from-plan relies on)
+        self.assertTrue(mkpatch.scope_problems(str(self.d), [{"file": "elsewhere.txt", "autonomy": "agent",
+                                                              "fingerprints": []}]))
 
     def test_verify_catches_the_classic_wrong_fix(self):
         # trading privileged for SYS_ADMIN closes the target and opens dangerous-capability

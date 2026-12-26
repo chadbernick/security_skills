@@ -184,10 +184,109 @@ def scope_problems(repo: str, edits: list[dict], findings: list[dict] | None = N
             f = by_fp.get(fp)
             if f is None:
                 out.append(f"edit {k}: fingerprint {fp} isn't in a fresh scan (rescan, or the code changed)")
+            elif (f.get("fix") or {}).get("file") != e.get("file"):
+                out.append(f"edit {k}: {f['rule']}'s fix is in {(f.get('fix') or {}).get('file') or f['file']}, not "
+                           f"{e.get('file')}; an auto-safe edit may only change the file of the fix it names")
             elif f.get("autonomy") != "agent":
                 out.append(f"edit {k}: {f['rule']} at {f['file']}:{f['line']} is autonomy {f.get('autonomy')}, "
                            "so this edit is review-gated; mark it autonomy human and put it in its own patch")
     return out
+
+
+JS_SUFFIXES = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
+
+
+def js_syntax_problem(text: str) -> str | None:
+    """A stdlib structural check for JS/TS: strings, template literals (with ${} nesting), comments, regex
+    literals and bracket balance. None when the file is structurally sound, else what's wrong. It is not a
+    parser: it catches the edits that break structure (an unclosed brace, quote or template), which also make the
+    scanner stop seeing a tool, so a broken patch can't pass as 'targets closed'."""
+    if text.startswith("#!"):  # a shebang line
+        text = "\n" + text.split("\n", 1)[1] if "\n" in text else ""
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    stack = []          # brackets, plus "`" for an open template whose ${ } we're inside
+    i, n, line = 0, len(text), 1
+    prev = ""           # last significant char, to tell a regex literal from division
+    while i < n:
+        c = text[i]
+        if c == "\n":
+            line += 1
+        if c in " \t\r\n":
+            i += 1
+            continue
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            if j < 0:
+                return f"line {line}: unclosed /* comment"
+            line += text.count("\n", i, j)
+            i = j + 2
+            continue
+        if c in "'\"":
+            j = i + 1
+            while j < n and text[j] != c:
+                if text[j] == "\\":
+                    j += 1
+                elif text[j] == "\n":
+                    return f"line {line}: unclosed {c} string"
+                j += 1
+            if j >= n:
+                return f"line {line}: unclosed {c} string"
+            i, prev = j + 1, "a"
+            continue
+        if c == "`" or (c == "}" and stack and stack[-1] == "${"):
+            if c == "}":
+                stack.pop()
+            j = i + 1
+            while j < n:
+                if text[j] == "\\":
+                    j += 2
+                    continue
+                if text[j] == "`":
+                    break
+                if text.startswith("${", j):
+                    break
+                if text[j] == "\n":
+                    line += 1
+                j += 1
+            if j >= n:
+                return f"line {line}: unclosed template literal"
+            if text[j] == "`":
+                i, prev = j + 1, "a"
+            else:
+                stack.append("${")
+                i, prev = j + 2, "("
+            continue
+        if c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%<>~^" or text[max(0, i - 7):i].rstrip()
+                         .endswith(("return", "typeof", "case", "in", "of", "delete", "void", "throw", "yield",
+                                    "await"))):
+            j, cls = i + 1, False
+            while j < n and (cls or text[j] != "/"):
+                if text[j] == "\\":
+                    j += 1
+                elif text[j] == "[":
+                    cls = True
+                elif text[j] == "]":
+                    cls = False
+                elif text[j] == "\n":
+                    return f"line {line}: unclosed regular expression"
+                j += 1
+            i, prev = j + 1, "a"
+            continue
+        if c in pairs:
+            stack.append(c)
+        elif c in ")]}":
+            if not stack or pairs.get(stack[-1]) != c:
+                return f"line {line}: unexpected '{c}'"
+            stack.pop()
+        prev = c if not (c.isalnum() or c in "_$") else "a"
+        i += 1
+    if stack:
+        return f"unclosed '{stack[-1]}' at end of file"
+    return None
 
 
 SKIP_COPY = {".git", "node_modules", ".venv", "venv", "__pycache__", ".next", "dist", "build", "target", ".tox",
@@ -228,6 +327,18 @@ def verify(repo: str, patch: Path, top: Path, edits: list[dict]) -> dict:
                     ast.parse(t)
                 elif p.suffix == ".json":
                     json.loads(t)
+                elif p.suffix == ".toml":
+                    import tomllib
+                    tomllib.loads(t)
+                elif p.suffix in JS_SUFFIXES:
+                    orig = root / e["file"]
+                    was = js_syntax_problem(orig.read_text(errors="surrogateescape")) if orig.exists() else None
+                    now = js_syntax_problem(t)
+                    if was:  # the checker can't read the original (JSX text, an unusual construct): unknown
+                        bad.append(f"{e['file']}: its syntax couldn't be checked ({was} before the patch); review "
+                                   "it by hand or run the project's own build")
+                    elif now:
+                        bad.append(f"{e['file']}: {now}")
             except (SyntaxError, ValueError) as x:
                 bad.append(f"{e['file']}: {x}")
         res["checks"]["parses"] = not bad
@@ -276,6 +387,10 @@ def main(argv=None):
             return 1
     else:
         edits = load_edits(a.edits)
+        if any(e.get("autonomy") == "agent" for e in edits):
+            print("error: an --edits file can't mark an edit autonomy agent: auto-safe edits come only from "
+                  "--from-plan, which builds them from a fresh scan. Mark drafted edits autonomy human", file=sys.stderr)
+            return 1
     text, problems, top = build(a.repo, edits)
     problems += scope_problems(a.repo, edits)
     for p in problems:
