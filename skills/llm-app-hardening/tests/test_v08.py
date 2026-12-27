@@ -309,6 +309,16 @@ class IncidentHandoff(HelpDeskBase):
         fs = lah_ci.load_jsonl(self.rep / "s.jsonl")
         self.assertTrue(all(f.get("server") for f in fs if f["file"] == ".cursor/mcp.json"))
 
+    def test_a_tool_name_the_sanitizer_changes_still_finds_its_workload(self):
+        name = "read doc?x=1"  # _ident turns the space, ? and = into _
+        surf = {"agents": [{"agent": "srv", "tools": [{"tool": name, "where": "s.py:3"}],
+                            "container": {"workload": "Deployment/shop/srv", "kind": "Deployment"}}], "chains": []}
+        f = {"rule": "tool-command-exec", "severity": "critical", "tool": name, "file": "s.py", "line": 3,
+             "fingerprint": "f" * 16, "cookbook": "tool-authz", "tag": "[lah]"}
+        h = report.incident_handoff([f], [], [], surf, None)
+        self.assertEqual([w["workload"] for w in h["container_workloads"]], ["Deployment/shop/srv"])
+        self.assertEqual([t["tool"] for t in h["tools_to_disable"]], ["read_doc_x_1"])
+
     def test_without_surface(self):
         out = self.rep / "h2.json"
         quiet(report.main, ["--scan", str(self.rep / "s.jsonl"), "--repo", str(self.repo), "--out",
@@ -378,6 +388,7 @@ class CveTriageJoin(unittest.TestCase):
         self.assertEqual(items[fs["GHSA-aaaa-bbbb-cccc"]["fingerprint"]]["priority"], "P0")
         self.assertEqual(items[fs["GHSA-gggg-hhhh-iiii"]["fingerprint"]]["priority"], "P1")
         self.assertEqual(items[fs["GHSA-dddd-eeee-ffff"]["fingerprint"]]["priority"], "P2")
+        self.assertEqual({(i["change_class"], i["autonomy"]) for i in items.values()}, {("dependency", "human")})
 
     def test_bad_file(self):
         bad = self.repo.parent / "bad.jsonl"

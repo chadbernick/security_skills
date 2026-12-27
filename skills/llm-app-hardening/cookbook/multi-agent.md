@@ -19,6 +19,8 @@ An agent is untrusted when one of its tools reads outside content (the trifecta'
 
 **agent-handoff-unguarded (high)** fires for each untrusted agent that reaches a more privileged one over edges with no guard: `handoff(..., input_filter=...)`, an `is_enabled=` check, `as_tool(..., needs_approval=True)`, an ADK `before_agent_callback`, a human-approval step (`interrupt()`) in the file of a LangGraph group, or a `UserProxyAgent` in an AutoGen team. A router that hands off to both a reader and a privileged agent, where the reader can't hand anything on, is not a path.
 
+SURFACE builds a chain for each such path, from the untrusted agent to the privileged agent's blast radius (`via` names the privileged agent). The handoff step is in series with the rest: marking `agent-handoff-unguarded` mitigated (with evidence of the guard) breaks the chain on its own, and so does closing every finding on the privileged agent. The plan names that step in `breaks_with`. A remote A2A agent or an agent with only hosted tools gets the chain too, ranked `public_unauth`.
+
 **a2a-server-no-auth (high; medium on localhost)** fires on an A2A server (a2a-sdk `A2AStarletteApplication`, `A2AFastAPIApplication`, `create_jsonrpc_routes` / `create_rest_routes`, ADK `to_a2a`, `@a2a-js/sdk` `A2AExpressApp`, or a hand-rolled `/.well-known/agent.json` with `message/send`) whose card declares no `security_schemes` / `security` and whose file enforces no authentication. SURFACE counts it as `public_unauth`. A card that declares a scheme but isn't enforced in middleware still needs the agent to check.
 
 ## Fix (change class: local + architecture)

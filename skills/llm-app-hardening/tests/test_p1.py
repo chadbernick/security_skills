@@ -74,7 +74,8 @@ class Scan(HelpDesk):
                                ("llm-output-to-sink", None),
                                # tool arguments followed into helpers in web/lib (test_tsflow)
                                ("sql-string-built", "lookupOrder"), ("unsafe-fetch-ssrf", "readPage"),
-                               ("tool-file-write", "exportNotes"), ("path-join-unsafe", "exportNotes")})
+                               # fs.writeFile(path.join(...)) is one write finding, not also a read
+                               ("tool-file-write", "exportNotes")})
 
     def test_pinned_versions(self):
         self.assertEqual(R._pkg_pinned(["-y", "@scope/pkg@1.2.3"], "npx")[0], True)

@@ -323,3 +323,11 @@ class VerifyJsStructure(unittest.TestCase):
             self.assertIsNone(mkpatch.js_syntax_problem(t), t)
         for t in ("router.get('/a', (req, res) => {\n", "const s = 'unclosed;\n", "f({ a: 1 );\n"):
             self.assertIsNotNone(mkpatch.js_syntax_problem(t), t)
+
+    def test_jsx(self):
+        import mkpatch
+        page = ('export default function Page({ q }) {\n  return (\n    <main className="p">\n'
+                '      Don\'t // read "this" as code\n      {q && <p>{q}</p>}\n      <br />\n    </main>\n  );\n}\n')
+        self.assertIsNone(mkpatch.js_syntax_problem(page, True))
+        self.assertIsNotNone(mkpatch.js_syntax_problem(page.replace("</p>", ""), True))
+        self.assertIsNotNone(mkpatch.js_syntax_problem(page.replace("{q}", "{q"), True))

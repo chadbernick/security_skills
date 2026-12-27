@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -1845,7 +1846,7 @@ class PyAnalyzer(ast.NodeVisitor):
         # token passthrough: the incoming bearer token goes into a downstream request's headers
         hdr = _kw(node, "headers")
         if hdr is not None and fn is not None and (self._is_http(node) or HTTP_CTORS.search(dotted)) and \
-                MCP_SERVER_FILE.search(text) and not TOKEN_EXCHANGE.search(text) and \
+                MCP_SERVER_FILE.search(text) and not TOKEN_EXCHANGE.search(_fn_scope(self.tree, fn)) and \
                 not re.search(r"(?i)(verify|introspect|validate|check_token|authenticate)", fn.name):
             seeds = set()
             for n in ast.walk(fn):
@@ -1953,6 +1954,18 @@ MCP_SERVER_FILE = re.compile(r"\bFastMCP\b|\bfrom mcp\.server\b|\bimport mcp\.se
 INCOMING_TOKEN = re.compile(r"(?i)(\.headers\.get\(\s*[\"']authorization[\"']|\.headers\[\s*[\"']authorization[\"']\s*\]|"
                             r"\bget_access_token\(\)|\baccess_token\.token\b|\bauth_info\.token\b)")
 # a separate downstream token (RFC 8693 token exchange, or the server's own credentials): no passthrough
+def _fn_scope(tree: ast.Module, fn) -> str:
+    """The source of fn and of the same-file functions it calls by name (one level): where a token exchange for
+    this tool's downstream call would be, so a sibling tool's exchange_token() doesn't clear this one."""
+    defs = {}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defs.setdefault(n.name, n)
+    called = {c.func.id if isinstance(c.func, ast.Name) else c.func.attr for c in ast.walk(fn)
+              if isinstance(c, ast.Call) and isinstance(c.func, (ast.Name, ast.Attribute))}
+    return "\n".join(ast.unparse(x) for x in [fn] + [defs[c] for c in sorted(called) if c in defs and defs[c] is not fn])
+
+
 TOKEN_EXCHANGE = re.compile(r"(?i)(token[_-]?exchange|grant-type:token-exchange|exchange_token|subject_token|"
                             r"on_behalf_of_token|obo_token)")
 # the server checks the token was issued for it (RFC 8707 / RFC 9068); forwarding it is still forbidden
@@ -2341,19 +2354,25 @@ def _js_flow_findings(idx: Index, rel: str, s: str, lines: list, seen: set) -> l
         f, tools = ent["func"], ent["tools"]
         names = sorted(tools)
         recs = [tools[n]["rec"] for n in names]
-        label = recs[0].label + (f" (and {len(names) - 1} more)" if len(names) > 1 else "") + \
-            f" (via {f.name or 'its handler'} in {rel})"
         taint = set().union(*(v["taint"] for v in tools.values()))
         guards = set.intersection(*(set(v["guards"]) for v in tools.values()))
         fixed = set.intersection(*(set(v["fixed"]) for v in tools.values()))  # URLs on a fixed host
         hint = path_hint(rel) or ("dev_only" if all(path_hint(r.file) for r in recs) else None)
-        chain = []
-        for g in tools[names[0]]["via"]:
-            gs = idx.js[g.rel][1]
-            chain.append(f"{g.name or 'handler'} ({g.rel}:{_line(gs, g.start)})")
         a, b = f.a, f.b
         span = s[a:b]
-        extra = {"tool": names[0], "hint": hint, "via": chain}
+
+        def blame(guard=None):
+            """The label and fields naming the tool(s) that reach the sink without the guard a caller may have
+            applied (a guarded caller is not the one to fix), so the finding points at an unguarded tool."""
+            who = [n for n in names if guard is None or guard not in tools[n]["guards"]] or names
+            chain = []
+            for g in tools[who[0]]["via"]:
+                chain.append(f"{g.name or 'handler'} ({g.rel}:{_line(idx.js[g.rel][1], g.start)})")
+            lab = tools[who[0]]["rec"].label + (f" (and {len(who) - 1} more)" if len(who) > 1 else "") + \
+                f" (via {f.name or 'its handler'} in {rel})"
+            return lab, {"tool": who[0], "hint": hint, "via": chain}
+
+        label, extra = blame()
 
         def uses(seg_start, seg):
             return mod.refs(a + seg_start, a + seg_start + len(seg), taint)
@@ -2387,14 +2406,19 @@ def _js_flow_findings(idx: Index, rel: str, s: str, lines: list, seen: set) -> l
                     "program directly with an argument list"), f"via|{f.name}|execfile|{seg[:60]}", **extra)
         guard = "path" in guards or JS_PATH_GUARD.search(span)
         if not guard:
+            label, extra = blame("path")
+            written = set()
             for m in JS_WRITE.finditer(span):
                 seg = seg_at(m.start())
                 if uses(m.start(), seg):
+                    written.add(_line(s, a + m.start()))
                     F("tool-file-write", a + m.start(), f"{label} writes or deletes a path from its argument with "
                       "no containment check (path.resolve + path.relative / startsWith(base + path.sep))",
                       f"via|{f.name}|write|{seg[:60]}", **extra)
             for m in JS_READ.finditer(span):
                 seg = seg_at(m.start())
+                if _line(s, a + m.start()) in written:
+                    continue  # fs.writeFile(path.join(...)): the write finding already covers this line
                 if uses(m.start(), seg):
                     F("path-join-unsafe", a + m.start(), f"{label} reads a path from its argument with no "
                       "containment check", f"via|{f.name}|read|{seg[:60]}", **extra)
@@ -2410,14 +2434,36 @@ def _js_flow_findings(idx: Index, rel: str, s: str, lines: list, seen: set) -> l
                        not mod.refs_unencoded(a + m.start(), a + m.start() + len(seg), taint)):
                 continue  # a URL built on a fixed host by the caller (`${API_BASE}/alerts?area=${state}`)
             if "url" not in guards and not JS_URL_GUARD.search(span):
+                label, extra = blame("url")
                 F("unsafe-fetch-ssrf", a + m.start(), f"{label} fetches a URL from its argument with no host "
                   "allowlist or private-address check", f"via|{f.name}|ssrf|{seg[:60]}", **extra)
             elif m.group(1) == "fetch" and "redirect" not in guards and \
                     not re.search(r"redirect\s*:\s*[\"'](manual|error)", span):
+                label, extra = blame("redirect")
                 F("ssrf-redirect-follow", a + m.start(), f"{label} checks the host but fetch() follows redirects; "
                   "pass redirect: 'manual' and re-check each hop", f"via|{f.name}|redir", **extra)
             break
     return out
+
+
+def _js_scope(idx: Index, rel: str, s: str, pos: int) -> str:
+    """The innermost tool handler or named function around s[pos], plus the same-file functions it calls by
+    name; the whole file when pos is in neither (top-level code). Where a token exchange for this call would be."""
+    spans = [r.js_span for r in idx.tools if r.file == rel and r.lang == "js" and r.js_span]
+    mod = idx.js_project.mod(rel) if idx.js_project else None
+    if mod:
+        spans += [(f.a, f.b) for fs in mod.funcs.values() for f in fs]
+    inside = [(a, b) for a, b in spans if a <= pos < b]
+    if not inside:
+        return s
+    a, b = min(inside, key=lambda x: x[1] - x[0])
+    parts = [s[a:b]]
+    if mod:
+        for _, name, *_ in mod.calls(a, b):
+            for f in mod.funcs.get(name, ()):
+                if not (f.a <= pos < f.b):
+                    parts.append(s[f.a:f.b])
+    return "\n".join(parts)
 
 
 def analyze_js(idx: Index, rel: str) -> list[Finding]:
@@ -2499,14 +2545,18 @@ def analyze_js(idx: Index, rel: str) -> list[Finding]:
                     "program directly with an argument list"), tool=rec.name,
                   key=f"tool|{rec.name}|execfile|{seg[:60]}")
         guard = JS_PATH_GUARD.search(span)
+        written = set()
         for m in JS_WRITE.finditer(span):
             seg = span[m.start():match_paren(span, span.find("(", m.start()))]
             if uses_param(seg) and not guard:
+                written.add(_line(s, a + m.start()))
                 F("tool-file-write", a + m.start(), f"{rec.label} writes or deletes a path from its argument "
                   "with no containment check (path.resolve + path.relative / startsWith(base + path.sep))",
                   tool=rec.name, key=f"tool|{rec.name}|write|{seg[:60]}")
         for m in JS_READ.finditer(span):
             seg = span[m.start():match_paren(span, span.find("(", m.start()))]
+            if _line(s, a + m.start()) in written:
+                continue  # fs.writeFile(path.join(...)): the write finding covers the line
             if uses_param(seg) and not guard:
                 F("path-join-unsafe", a + m.start(), f"{rec.label} reads a path from its argument with no "
                   "containment check", tool=rec.name, key=f"tool|{rec.name}|read|{seg[:60]}")
@@ -2650,7 +2700,7 @@ def analyze_js_agents(idx: Index, rel: str) -> list[Finding]:
                   "source, and filter retrieval on them", key=f"ingest|{rec.name}|{m.group(2)}", tool=rec.name)
                 break
     mcp_server = re.search(r"\bMcpServer\b|@modelcontextprotocol/sdk/server", s)
-    if mcp_server and JS_INCOMING_TOKEN.search(s) and not TOKEN_EXCHANGE.search(s):
+    if mcp_server and JS_INCOMING_TOKEN.search(s):
         tainted = set()
         for _ in range(3):
             for m in re.finditer(r"(?:const|let|var)\s+(\{[^}]*\}|\w+)\s*=\s*([^;\n]+)", s):
@@ -2660,7 +2710,8 @@ def analyze_js_agents(idx: Index, rel: str) -> list[Finding]:
         for m in JS_HTTP_CALL.finditer(s):
             seg = s[m.start():match_paren(s, s.find("(", m.start()))]
             if re.search(r"(?i)headers|authorization", seg) and (
-                    JS_INCOMING_TOKEN.search(seg) or any(re.search(rf"\b{re.escape(v)}\b", seg) for v in tainted)):
+                    JS_INCOMING_TOKEN.search(seg) or any(re.search(rf"\b{re.escape(v)}\b", seg) for v in tainted)) \
+                    and not TOKEN_EXCHANGE.search(_js_scope(idx, rel, s, m.start())):
                 F("mcp-token-passthrough", m.start(), "this MCP server forwards the token its client sent to a "
                   "downstream API (token passthrough, forbidden by the MCP authorization spec): the downstream API "
                   "can't tell the server from the user, and audience, rate limits and audit are bypassed. Validate "
@@ -3357,7 +3408,10 @@ def _file_text(idx: Index, rel: str) -> str | None:
         return idx.js[rel][0]
     if rel in idx.mcp_configs:
         return idx.mcp_configs[rel][0]
-    return idx.prompts.get(rel, idx.corpus.get(rel))
+    for d in (idx.prompts, idx.corpus, idx.other):  # other: READMEs, CI, configs (hidden-unicode lives there too)
+        if rel in d:
+            return d[rel]
+    return None
 
 
 def _still_parses(rel: str, text: str) -> bool:
@@ -3370,6 +3424,11 @@ def _still_parses(rel: str, text: str) -> bool:
         try:
             json.loads(text)
         except ValueError:
+            return False
+    elif rel.endswith(".toml"):
+        try:
+            tomllib.loads(text)
+        except ValueError:  # tomllib.TOMLDecodeError
             return False
     return True
 

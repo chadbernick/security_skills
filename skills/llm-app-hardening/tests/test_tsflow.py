@@ -190,8 +190,9 @@ class GuardsAndSinks(unittest.TestCase):
         ts = (ai_tool("readDoc(await validatePath(path))", imp, name="safe", param="path") +
               ai_tool("readDoc(path)", "", name="unsafe", param="path").replace(AI, ""))
         fs = run({"t.ts": ts, "lib/files.ts": self.READ, "lib/guard.ts": "export function validatePath(p) {}\n"})
-        self.assertEqual([(f["rule"], f["tool"]) for f in fs], [("path-join-unsafe", "safe")])
-        self.assertIn("(and 1 more)", fs[0]["message"])
+        # the finding names the caller that skips the guard, not the guarded one sorted first
+        self.assertEqual([(f["rule"], f["tool"]) for f in fs], [("path-join-unsafe", "unsafe")])
+        self.assertNotIn("(and 1 more)", fs[0]["message"])
 
     def test_url_guard_and_fixed_host_in_the_caller(self):
         net = 'export async function get(u: string) {\n  const r = await fetch(u);\n  return r.text();\n}\n'
@@ -226,8 +227,7 @@ class HelpDeskTwins(unittest.TestCase):
         d = HD.write(Path(tempfile.mkdtemp()))
         fs = [f for f in scan.check(scan.collect(str(d))) if f["file"].startswith("web/lib/")]
         got = sorted((f["rule"], f["file"], f["line"], f["tool"]) for f in fs)
-        self.assertEqual(got, [("path-join-unsafe", "web/lib/exports.ts", 7, "exportNotes"),
-                               ("sql-string-built", "web/lib/orders.ts", 4, "lookupOrder"),
+        self.assertEqual(got, [("sql-string-built", "web/lib/orders.ts", 4, "lookupOrder"),
                                ("tool-file-write", "web/lib/exports.ts", 7, "exportNotes"),
                                ("unsafe-fetch-ssrf", "web/lib/net.ts", 4, "readPage")])
         self.assertFalse([f for f in fs if f["tool"] in ("lookupOrderSafe", "readStatus", "exportNotesSafe")])
@@ -242,6 +242,26 @@ class Scanner(unittest.TestCase):
         self.assertNotIn("x(y", m)
         self.assertIn("${f(", m)
         self.assertIn("${g(b)}", m)
+
+    def test_mask_skips_regex_literals(self):
+        for s in ('const e = s.replace(/"/g, "&quot;");\nexport function after(a) { return a; }\n',
+                  "const r = /`/;\nexport function after(a) { return a; }\n",
+                  "if (ok) return /'[a-z/]+'/.test(x);\nexport function after(a) { return a; }\n"):
+            m = lah_js.mask(s)
+            self.assertEqual(len(m), len(s))
+            self.assertIn("export function after(a) { return a; }", m, s)
+            self.assertIn("after", lah_js.JsMod("x.ts", s).funcs, s)
+        # division and JSX closing tags are not regex literals
+        self.assertEqual(lah_js.mask('x = a / b; y = c / d; z = "q";'), 'x = a / b; y = c / d; z = " ";')
+        self.assertEqual(lah_js.mask('<a>x</a>; "s"'), '<a>x</a>; " "')
+
+    def test_a_write_through_path_join_is_one_finding(self):
+        ts = ai_tool("save(orderId)", 'import fs from "node:fs";\nimport path from "node:path";\n') + \
+            'function save(n) {\n  fs.writeFileSync(path.join("/srv/out", n), "x");\n}\n'
+        self.assertEqual([r for r, *_ in hits({"t.ts": ts})], ["tool-file-write"])
+        body = ai_tool('fs.writeFileSync(path.join("/srv/out", orderId), "x")',
+                       'import fs from "node:fs";\nimport path from "node:path";\n')
+        self.assertEqual([r for r, *_ in hits({"t.ts": body})], ["tool-file-write"])
 
     def test_loose_tsconfig(self):
         self.assertEqual(lah_js.loose_json('{"a": "http://x", // c\n /* d */ "b": [1, 2,],}'),

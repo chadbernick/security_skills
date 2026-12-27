@@ -383,12 +383,18 @@ def check(root: Path, max_vulns: int = 2000) -> tuple[list[dict], list[str]]:
                                                                       f"{min(same)}"),
                  "exposure_hint": "dev_only" if p["dev"] else None, "package": p["name"], "version": p["version"],
                  "ecosystem": p["ecosystem"], "advisory": vid, "aliases": sorted(same - {vid}), "kev": in_kev,
-                 "fixed": v["fixed"][:5]}
+                 "fixed": v["fixed"][:5], **PLAN_FIELDS}
             findings.append(f)
     findings.sort(key=lambda f: (-S.SEV_ORDER[f["severity"]], not f["kev"], f["file"], f["line"]))
     notes.insert(0, f"OSV: {len(pkgs)} pinned package(s) checked, {len(findings)} advisory finding(s), "
                     f"{sum(f['kev'] for f in findings)} on the CISA KEV list")
     return findings, notes
+
+
+# remediation-plan/v1 fields: a version change needs a person (upgrade risk, lockfile, tests). This skill computes
+# no pin edit; cve-triage's own plan does, and its auto-remediation path is the one to use for the upgrade
+PLAN_FIELDS = {"autonomy": "human", "draft": "agent", "change_class": "dependency",
+               "autonomy_reason": "a package upgrade: run cve-triage for the exact pin edit or package-manager command"}
 
 
 def from_cve_triage(root: Path, path: str | Path) -> tuple[list[dict], list[str]]:
@@ -454,6 +460,7 @@ def from_cve_triage(root: Path, path: str | Path) -> tuple[list[dict], list[str]
                 "fingerprint": S.fingerprint(RULE["id"], rel, f"{eco}:{name}@{version}:{min(same)}"),
                 "exposure_hint": "dev_only" if scope == "dev" else None, "package": name, "version": version,
                 "ecosystem": eco, "advisory": vid, "aliases": sorted(same - {vid}), "kev": kev, "fixed": fixed,
+                **PLAN_FIELDS,
                 "cve_triage": {k: r.get(k) for k in ("priority", "decision_tier", "epss", "epss_percentile", "kev_due",
                                                      "kev_ransomware", "fix_version", "malicious", "due", "overdue",
                                                      "sla_days", "decision_sla_days") if r.get(k) is not None}})

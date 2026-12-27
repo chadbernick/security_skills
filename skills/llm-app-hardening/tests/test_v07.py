@@ -353,3 +353,52 @@ class ExplainerParity(unittest.TestCase):
         js = h[h.index("const RADIUS_RULES = {"):h.index("const CHAIN_SEV")]
         got = {k: set(re.findall(r"'([\w-]+)'", v)) for k, v in re.findall(r"(\w+): new Set\(\[([^\]]*)\]\)", js)}
         self.assertEqual(got, {k: set(v) for k, v in surface.RADIUS_RULES.items()})
+
+
+class ReviewFixes081(unittest.TestCase):
+    """0.8.1: the third review's bugs and edge cases."""
+
+    def test_hidden_unicode_in_readme_ci_and_toml_gets_the_exact_fix(self):
+        files = {"agent.py": SDK, "README.md": f"Hello{TAGS}\n", ".github/workflows/ci.yml": f"name: ci{TAGS}\n",
+                 "pyproject.toml": f"[project]\nname = 'x{TAGS}'\n"}
+        d = git(write(files))
+        fs = [f for f in scan.check(scan.collect(str(d))) if f["rule"] == "hidden-unicode"]
+        self.assertEqual(sorted((f["file"], f["autonomy"], f["draft"], bool(f.get("fix"))) for f in fs),
+                         [(".github/workflows/ci.yml", "agent", "deterministic", True),
+                          ("README.md", "agent", "deterministic", True),
+                          ("pyproject.toml", "agent", "deterministic", True)])
+        plan, _, rep = plan_for(d)
+        self.assertTrue(all(i["draft_allowed"] for i in plan["items"] if i["rule"] == "hidden-unicode"))
+        rc, err = quiet(mkpatch.main, ["--repo", str(d), "--from-plan", str(rep / "plan.json"),
+                                       "--out", str(rep / "auto.patch"), "--verify",
+                                       "--verify-out", str(rep / "v.json")])
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(json.loads((rep / "v.json").read_text())["ok"])
+        added = [ln for ln in (rep / "auto.patch").read_text().splitlines() if ln.startswith("+")]
+        self.assertEqual(len([ln for ln in added if not ln.startswith("+++")]), 3)
+        self.assertFalse([ln for ln in added if TAGS in ln])
+
+    def test_jsx_is_checked_not_mistaken_for_regex(self):
+        ok = ['export const A = () => (\n  <div className="a">\n    Don\'t // stop "here"\n    {x && <b>{y}</b>}\n'
+              '    <br />\n    <>{`t ${z}`}</>\n  </div>\n);\n',
+              'function B() {\n  return <Foo.Bar a={{ k: 1 }} b="}" c=\'{\'>x/y</Foo.Bar>;\n}\n',
+              "const c = a < b ? 1 : 2; const r = items.map(i => <li key={i}>{i}</li>);\n"]
+        bad = ['const A = () => (<div>\n  <span>x</div>\n);\n', 'const A = () => <div>{x</div>;\n',
+               'const A = () => <div>open;\n', "const r = /abc"]
+        for t in ok:
+            self.assertIsNone(mkpatch.js_syntax_problem(t, True), t)
+        for t in bad:
+            self.assertIsNotNone(mkpatch.js_syntax_problem(t, True), t)
+
+    def test_verify_passes_a_tsx_fix(self):
+        tsx = ('export function Msg({ html }: { html: string }) {\n'
+               '  return <div className="m" dangerouslySetInnerHTML={{ __html: html }} />;\n}\n')
+        d = git(write({"agent.py": SDK, "web/Msg.tsx": tsx}))
+        out = Path(tempfile.mkdtemp())
+        (out / "e.json").write_text(json.dumps([{"file": "web/Msg.tsx",
+                                                 "old": '<div className="m" dangerouslySetInnerHTML={{ __html: html }} />',
+                                                 "new": '<div className="m">{html}</div>'}]))
+        rc, err = quiet(mkpatch.main, ["--repo", str(d), "--edits", str(out / "e.json"), "--out",
+                                       str(out / "p.patch"), "--verify", "--verify-out", str(out / "v.json")])
+        v = json.loads((out / "v.json").read_text())
+        self.assertTrue(v["checks"]["parses"], v.get("parse_errors"))

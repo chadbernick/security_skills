@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "scripts"))
 import lah_rules as R  # noqa: E402
+import report  # noqa: E402
 import scan  # noqa: E402
 import surface  # noqa: E402
 
@@ -210,6 +211,57 @@ class Handoffs(unittest.TestCase):
         self.assertFalse(any(c.get("via") and c["agent"] == "a.py:safe" for c in s["chains"]))
 
 
+class HandoffChains(unittest.TestCase):
+    """A handoff chain is in series: closing the handoff alone breaks it; the target's sinks are in parallel."""
+    CODE = AGENT_TOOLS + ("ops = Agent(name='ops', tools=[run_shell])\n"
+                          "web = Agent(name='web', tools=[browse], handoffs=[ops])\n")
+
+    def chains(self, code, close=()):
+        d = write({"a.py": code})
+        fs = scan.check(scan.collect(str(d)))
+        for f in fs:
+            if f["rule"] in close:
+                f["triage"] = {"verdict": "mitigated", "exposure": "public_unauth", "evidence": ["a.py:1"]}
+        s = surface.posture(str(d), fs)
+        return fs, s, report.chain_items(s, fs, [], None)
+
+    def test_closing_the_handoff_breaks_the_handoff_chain(self):
+        _, _, (items, broken, _) = self.chains(self.CODE, close={"agent-handoff-unguarded"})
+        self.assertFalse([c for c in items if c.get("via") == "a.py:ops"])
+        self.assertEqual([c["closed_rules"] for c in broken if c.get("via") == "a.py:ops"],
+                         [["agent-handoff-unguarded"]])
+        # web's own SSRF keeps its direct chain open
+        self.assertTrue([c for c in items if c["agent"] == "a.py:web" and not c.get("via")])
+
+    def test_open_handoff_keeps_the_chain_open(self):
+        _, _, (items, broken, _) = self.chains(self.CODE)
+        self.assertTrue([c for c in items if c.get("via") == "a.py:ops"])
+        self.assertFalse([c for c in broken if c.get("via") == "a.py:ops"])
+
+    def test_direct_and_handoff_chains_have_distinct_ids(self):
+        fs, _, (items, _, _) = self.chains(self.CODE)
+        web = [c for c in items if c["agent"] == "a.py:web" and c["radius"] == "cloud_or_host"]
+        self.assertEqual(len(web), 2)
+        plan = report.remediation_plan(fs, items, [], [], None)
+        ids = [c["chain_id"] for c in plan["chains"] if c["agent"] == "a.py:web"]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+        via = next(c for c in plan["chains"] if c.get("via") == "a.py:ops")
+        hand = next(f["fingerprint"] for f in fs if f["rule"] == "agent-handoff-unguarded")
+        self.assertEqual(via["breaks_with"], [hand])
+        self.assertIn("handoff", via["break_first_why"])
+
+    def test_remote_a2a_agent_gets_a_chain(self):
+        code = (PLAIN_TOOLS + "from google.adk.agents import LlmAgent\n"
+                "from google.adk.agents.remote_a2a_agent import RemoteA2aAgent\n"
+                "partner = RemoteA2aAgent(name='partner', agent_card='https://partner.example.com/.well-known/agent.json')\n"
+                "root = LlmAgent(name='root', model='m', tools=[run_shell], sub_agents=[partner])\n")
+        _, s, _ = self.chains(code)
+        c = [c for c in s["chains"] if c.get("via")]
+        self.assertEqual(len(c), 1)
+        self.assertEqual((c[0]["exposure"], c[0]["blast_radius"], c[0]["steps"][0]["rule"]),
+                         ("public_unauth", "cloud_or_host", "agent-handoff-unguarded"))
+
+
 A2A = """import uvicorn
 from a2a.server.apps import A2AStarletteApplication
 from a2a.types import AgentCard
@@ -270,6 +322,26 @@ class TokenPassthrough(unittest.TestCase):
                               "        auth = request.headers.get('authorization')\n"
                               "        return httpx.get('https://auth.example.com/userinfo', headers={'Authorization': auth})\n")
         self.assertEqual(found({"s.py": verifier}, "mcp-token-passthrough"), [])
+
+    def test_a_sibling_tools_exchange_does_not_clear_this_one(self):
+        code = MCP_SRV + ("@mcp.tool()\nasync def safe(ctx: Context) -> str:\n"
+                          "    tok = await exchange_token(get_access_token().token, audience='https://api.example.com')\n"
+                          "    return httpx.get('https://api.example.com/a', headers={'Authorization': f'Bearer {tok}'}).text\n"
+                          "@mcp.tool()\nasync def unsafe(ctx: Context) -> str:\n    tok = get_access_token()\n"
+                          "    return httpx.get('https://api.example.com/b', headers={'Authorization': f'Bearer {tok.token}'}).text\n")
+        f = found({"s.py": code}, "mcp-token-passthrough")
+        self.assertEqual([x["line"] for x in f], [code.count("\n", 0, code.index("/b'")) + 1])
+        ts = ('import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";\nimport { z } from "zod";\n'
+              'const server = new McpServer({ name: "gh", version: "1" });\n'
+              'server.tool("safe", "A", { org: z.string() }, async ({ org }, extra) => {\n'
+              '  const t2 = await tokenExchange(extra.authInfo?.token);\n'
+              '  const r = await fetch(`https://api.github.com/a/${org}`, { headers: { Authorization: `Bearer ${t2}` } });\n'
+              '  return { content: [{ type: "text", text: await r.text() }] };\n});\n'
+              'server.tool("unsafe", "B", { org: z.string() }, async ({ org }, extra) => {\n'
+              '  const token = extra.authInfo?.token;\n'
+              '  const r = await fetch(`https://api.github.com/b/${org}`, { headers: { Authorization: `Bearer ${token}` } });\n'
+              '  return { content: [{ type: "text", text: await r.text() }] };\n});\n')
+        self.assertEqual([x["line"] for x in found({"s.ts": ts}, "mcp-token-passthrough")], [11])
 
     def test_audience_checked_token_forwarded_is_medium(self):
         code = MCP_SRV + ("@mcp.tool()\nasync def repos(ctx: Context) -> str:\n    tok = get_access_token()\n"

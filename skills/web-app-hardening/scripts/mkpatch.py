@@ -196,19 +196,84 @@ def scope_problems(repo: str, edits: list[dict], findings: list[dict] | None = N
 JS_SUFFIXES = (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts")
 
 
-def js_syntax_problem(text: str) -> str | None:
+def _tag_name(text: str, i: int) -> str:
+    j = i
+    while j < len(text) and (text[j].isalnum() or text[j] in "_$.:-"):
+        j += 1
+    return text[i:j]
+
+
+def js_syntax_problem(text: str, jsx: bool = False) -> str | None:
     """A stdlib structural check for JS/TS: strings, template literals (with ${} nesting), comments, regex
-    literals and bracket balance. None when the file is structurally sound, else what's wrong. It is not a
-    parser: it catches the edits that break structure (an unclosed brace, quote or template), which also make the
-    scanner stop seeing a tool, so a broken patch can't pass as 'targets closed'."""
+    literals, bracket balance and, with jsx, JSX elements (tags, attribute strings, {expressions}, and child text,
+    where quotes and slashes are plain text). None when the file is structurally sound, else what's wrong. It is
+    not a parser: it catches the edits that break structure (an unclosed brace, quote, template or element), which
+    also make the scanner stop seeing a tool, so a broken patch can't pass as 'targets closed'."""
     if text.startswith("#!"):  # a shebang line
         text = "\n" + text.split("\n", 1)[1] if "\n" in text else ""
-    pairs = {"(": ")", "[": "]", "{": "}"}
-    stack = []          # brackets, plus "`" for an open template whose ${ } we're inside
+    pairs = {"(": ")", "[": "]", "{": "}", "jsx{": "}"}
+    # brackets; "${" for an open template expression; and for JSX: "tag" (inside <Name ...>), "kids" (between an
+    # element's tags) and "jsx{" (a {...} expression inside either)
+    stack = []
+    names = []          # the open JSX elements' tag names, to match each closing tag
     i, n, line = 0, len(text), 1
-    prev = ""           # last significant char, to tell a regex literal from division
+    prev = ""           # last significant char, to tell a regex literal from division and JSX from less-than
+    expr_kw = ("return", "typeof", "case", "in", "of", "delete", "void", "throw", "yield", "await")
+
+    def after_kw(k):
+        return text[max(0, k - 7):k].rstrip().endswith(expr_kw)
+
     while i < n:
         c = text[i]
+        top = stack[-1] if stack else None
+        if top == "kids":
+            if c == "\n":
+                line += 1
+            elif c == "{":
+                stack.append("jsx{")
+                prev = "("
+            elif text.startswith("</", i):
+                j = text.find(">", i)
+                if j < 0:
+                    return f"line {line}: unclosed JSX closing tag"
+                line += text.count("\n", i, j)
+                want, got = names.pop(), text[i + 2:j].strip()
+                if got != want:
+                    return f"line {line}: </{got}> closes <{want}>"
+                stack.pop()
+                i = j + 1
+                if not stack or stack[-1] != "kids":
+                    prev = "a"
+                continue
+            elif c == "<":
+                stack.append("tag")
+                names.append(_tag_name(text, i + 1))
+            i += 1
+            continue
+        if top == "tag":
+            if c == "\n":
+                line += 1
+            elif c in "'\"":
+                j = text.find(c, i + 1)
+                if j < 0:
+                    return f"line {line}: unclosed {c} JSX attribute"
+                line += text.count("\n", i, j)
+                i = j + 1
+                continue
+            elif c == "{":
+                stack.append("jsx{")
+                prev = "("
+            elif text.startswith("/>", i):
+                stack.pop()
+                names.pop()
+                i += 2
+                if not stack or stack[-1] != "kids":
+                    prev = "a"
+                continue
+            elif c == ">":
+                stack[-1] = "kids"
+            i += 1
+            continue
         if c == "\n":
             line += 1
         if c in " \t\r\n":
@@ -237,7 +302,7 @@ def js_syntax_problem(text: str) -> str | None:
                 return f"line {line}: unclosed {c} string"
             i, prev = j + 1, "a"
             continue
-        if c == "`" or (c == "}" and stack and stack[-1] == "${"):
+        if c == "`" or (c == "}" and top == "${"):
             if c == "}":
                 stack.pop()
             j = i + 1
@@ -260,9 +325,18 @@ def js_syntax_problem(text: str) -> str | None:
                 stack.append("${")
                 i, prev = j + 2, "("
             continue
-        if c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%<>~^" or text[max(0, i - 7):i].rstrip()
-                         .endswith(("return", "typeof", "case", "in", "of", "delete", "void", "throw", "yield",
-                                    "await"))):
+        if c == "}" and top == "jsx{":
+            stack.pop()
+            i += 1
+            continue
+        if jsx and c == "<" and i + 1 < n and (text[i + 1].isalpha() or text[i + 1] in ">_$") and (
+                prev in ("", "(", ",", "=", ":", "[", "!", "&", "|", "?", "{", "}", ";") or after_kw(i) or
+                text[max(0, i - 40):i].rstrip().endswith("=>")):
+            stack.append("tag")  # a JSX element in expression position (`a < b` has an operand before it)
+            names.append(_tag_name(text, i + 1))
+            i += 1
+            continue
+        if c == "/" and (prev == "" or prev in "(,=:[!&|?{};+-*%>~^" or after_kw(i)):
             j, cls = i + 1, False
             while j < n and (cls or text[j] != "/"):
                 if text[j] == "\\":
@@ -274,9 +348,11 @@ def js_syntax_problem(text: str) -> str | None:
                 elif text[j] == "\n":
                     return f"line {line}: unclosed regular expression"
                 j += 1
+            if j >= n:
+                return f"line {line}: unclosed regular expression"
             i, prev = j + 1, "a"
             continue
-        if c in pairs:
+        if c in "([{":
             stack.append(c)
         elif c in ")]}":
             if not stack or pairs.get(stack[-1]) != c:
@@ -285,7 +361,8 @@ def js_syntax_problem(text: str) -> str | None:
         prev = c if not (c.isalnum() or c in "_$") else "a"
         i += 1
     if stack:
-        return f"unclosed '{stack[-1]}' at end of file"
+        what = {"tag": "JSX tag", "kids": "JSX element", "jsx{": "{", "${": "${"}.get(stack[-1], stack[-1])
+        return f"unclosed '{what}' at end of file"
     return None
 
 
@@ -332,8 +409,9 @@ def verify(repo: str, patch: Path, top: Path, edits: list[dict]) -> dict:
                     tomllib.loads(t)
                 elif p.suffix in JS_SUFFIXES:
                     orig = root / e["file"]
-                    was = js_syntax_problem(orig.read_text(errors="surrogateescape")) if orig.exists() else None
-                    now = js_syntax_problem(t)
+                    jsx = p.suffix not in (".ts", ".mts", ".cts")  # .ts can't hold JSX; <T> there is a type
+                    was = js_syntax_problem(orig.read_text(errors="surrogateescape"), jsx) if orig.exists() else None
+                    now = js_syntax_problem(t, jsx)
                     if was:  # the checker can't read the original (JSX text, an unusual construct): unknown
                         bad.append(f"{e['file']}: its syntax couldn't be checked ({was} before the patch); review "
                                    "it by hand or run the project's own build")
@@ -376,7 +454,7 @@ def main(argv=None):
     src.add_argument("--from-plan", metavar="PLAN", help="build the patch from the plan's auto-safe items")
     ap.add_argument("--out", required=True)
     ap.add_argument("--verify", action="store_true", help="apply to a temporary copy and rescan (see above)")
-    ap.add_argument("--verify-out", help="write the verification verdict (JSON) here")
+    ap.add_argument("--verify-out", help="write the verification verdict (JSON) here (default: <out>.verify.json)")
     a = ap.parse_args(argv)
     if a.from_plan:
         edits, skipped = edits_from_plan(a.repo, a.from_plan)
@@ -415,9 +493,12 @@ def main(argv=None):
           f"`git apply {a.out}` there.", file=sys.stderr)
     if a.verify:
         res = verify(a.repo, out, top, edits)
-        if a.verify_out:
-            Path(a.verify_out).parent.mkdir(parents=True, exist_ok=True)
-            Path(a.verify_out).write_text(json.dumps(res, indent=2) + "\n")
+        # the verdict always goes to a file (default: next to the patch), so the patch and its verdict travel
+        # together into auto-remediate's apply-patch, which binds them by patch_sha256
+        vout = Path(a.verify_out or f"{a.out}.verify.json")
+        vout.parent.mkdir(parents=True, exist_ok=True)
+        vout.write_text(json.dumps(res, indent=2) + "\n")
+        print(f"wrote the verify verdict to {vout}", file=sys.stderr)
         for k, v in res["checks"].items():
             print(f"  {'ok ' if v else 'FAIL'} {k}", file=sys.stderr)
         for k in ("still_open", "new_findings", "parse_errors"):

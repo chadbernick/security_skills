@@ -581,15 +581,25 @@ def handoff_chains(idx, findings, rows, agents, by_agent, chains) -> list[dict]:
           if f["rule"] == "agent-handoff-unguarded" and f.get("handoff")}
     for p in g["paths"]:
         u, w = by_name.get(p["from"]), by_name.get(p["to"])
-        if not u or not w or w["blast_radius"] not in CHAIN_SEV or u["effective_exposure"] == "dev_only":
+        if not w or w["blast_radius"] not in CHAIN_SEV or (u and u["effective_exposure"] == "dev_only"):
             continue
+        if u:
+            exposure, entry = u["effective_exposure"], u["effective_why"]
+        else:
+            # no local tool rows: a RemoteA2aAgent or an agent with only hosted tools (web search, file search).
+            # What it returns is someone else's text, the same indirect-injection entry as an untrusted leg
+            exposure, entry = "public_unauth", (
+                f"{p['from']} reads untrusted content ({', '.join(p.get('untrusted') or []) or 'a remote agent'}), "
+                "so anyone who can plant text there reaches it (indirect prompt injection)")
         f = fp.get((p["from"], p["to"]))
+        # in series: the handoff step alone breaks the chain (breaks_chain); the target's own sink findings are in
+        # parallel (requires: any), so the chain also breaks when every one of them is closed
         steps = [{"what": f"agent-handoff-unguarded: {p['from']} -> {p['to']} ({p['kind']})", "where": p["where"],
-                  "fingerprint": f["fingerprint"], "rule": f["rule"]}] if f else []
+                  "fingerprint": f["fingerprint"], "rule": f["rule"], "breaks_chain": True}] if f else []
         steps += [{"what": f"{x['rule']}: {x.get('tool') or ''} {x['message'][:90]}".strip(),
                    "where": f"{x['file']}:{x['line']}", "fingerprint": x["fingerprint"], "rule": x["rule"]}
                   for x in by_agent.get(p["to"], []) if x["rule"] in RADIUS_RULES[w["blast_radius"]]]
-        chains.append({"agent": p["from"], "exposure": u["effective_exposure"], "entry": u["effective_why"],
+        chains.append({"agent": p["from"], "exposure": exposure, "entry": entry,
                        "blast_radius": w["blast_radius"], "severity": CHAIN_SEV[w["blast_radius"]], "steps": steps,
                        "requires": "any", "where": p["where"], "container": w.get("container") and
                        f"through {p['to']}, which runs in {w['container']['workload']}", "via": p["to"]})

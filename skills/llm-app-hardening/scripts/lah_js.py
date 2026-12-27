@@ -34,16 +34,49 @@ KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "function", "type
 HANDLER_KEYS = ("execute", "func", "handler", "invoke", "callback", "call", "run")
 
 _NONL = re.compile(r"[^\n]")
-_CODE_STOP = re.compile(r"[\"'`{}]")
+_CODE_STOP = re.compile(r"[\"'`{}/]")
+_RX_PREV = set("(,=:[!&|?{};+-*%~^")
+_RX_KW = ("return", "typeof", "case", "in", "of", "delete", "void", "throw", "yield", "await")
 _STR_STOP = {'"': re.compile(r'[\\"\n]'), "'": re.compile(r"[\\'\n]"), "`": re.compile(r"[\\`$]")}
 _BRACKETS = re.compile(r"[()\[\]{}]")
 _STMT = re.compile(r"[()\[\]{};,\n]")
 _ID = re.compile(IDENT)
 
 
+def _regex_end(s: str, i: int) -> int:
+    """Index just past the regex literal starting at s[i] == "/", or -1 when the slash is division (or a JSX
+    closing tag): decided by the code before it, as a tokenizer does. A literal must close on its own line."""
+    k = i - 1
+    while k >= 0 and s[k] in " \t\r\n":
+        k -= 1
+    if k >= 0 and s[k] not in _RX_PREV and not (s[k] == ">" and k > 0 and s[k - 1] == "="):  # x => /re/
+        w = k
+        while w >= 0 and (s[w].isalnum() or s[w] in "_$"):
+            w -= 1
+        if s[w + 1:k + 1] not in _RX_KW:  # return /re/ is a regex; total / n is division
+            return -1
+    j, cls, n = i + 1, False, len(s)
+    while j < n:
+        c = s[j]
+        if c == "\\":
+            j += 2
+            continue
+        if c == "\n":
+            return -1
+        if c == "[":
+            cls = True
+        elif c == "]":
+            cls = False
+        elif c == "/" and not cls:
+            return j + 1 if j > i + 1 else -1
+        j += 1
+    return -1
+
+
 def mask(s: str) -> str:
-    """s (comments already blanked) with every string and template literal's text replaced by spaces; template
-    `${...}` expressions stay, so code inside them is still read. Same length and line breaks as s."""
+    """s (comments already blanked) with every string, template literal and regex literal's text replaced by
+    spaces; template `${...}` expressions stay, so code inside them is still read. Same length and line breaks as
+    s. A quote inside a regex (s.replace(/"/g, ...)) doesn't start a string."""
     out, i, n = [], 0, len(s)
     stack, depth, mode = [], 0, None
     while i < n:
@@ -54,6 +87,15 @@ def mask(s: str) -> str:
                 break
             j = m.start()
             c = s[j]
+            if c == "/":
+                e = _regex_end(s, j)
+                if e < 0:
+                    out.append(s[i:j + 1])
+                    i = j + 1
+                else:
+                    out.append(s[i:j + 1] + " " * (e - j - 2) + "/")
+                    i = e
+                continue
             out.append(s[i:j + 1])
             i = j + 1
             if c == "{":

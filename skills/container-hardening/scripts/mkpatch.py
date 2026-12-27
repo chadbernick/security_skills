@@ -499,7 +499,7 @@ def main(argv=None):
     ap.add_argument("--edits-out", help="also write the combined edits here, for review")
     ap.add_argument("--out", required=True)
     ap.add_argument("--verify", action="store_true", help="apply to a temporary copy and rescan (see above)")
-    ap.add_argument("--verify-out", help="write the verification verdict (JSON) here")
+    ap.add_argument("--verify-out", help="write the verification verdict (JSON) here (default: <out>.verify.json)")
     a = ap.parse_args(argv)
     if a.from_plan and (a.edits or a.suggest):
         ap.error("--from-plan builds the auto-safe patch on its own; put review-gated edits in a separate patch")
@@ -551,9 +551,12 @@ def main(argv=None):
           f"`git apply {a.out}` there.", file=sys.stderr)
     if a.verify:
         res = verify(a.repo, out, top, edits)
-        if a.verify_out:
-            Path(a.verify_out).parent.mkdir(parents=True, exist_ok=True)
-            Path(a.verify_out).write_text(json.dumps(res, indent=2) + "\n")
+        # the verdict always goes to a file (default: next to the patch), so the patch and its verdict travel
+        # together into auto-remediate's apply-patch, which binds them by patch_sha256
+        vout = Path(a.verify_out or f"{a.out}.verify.json")
+        vout.parent.mkdir(parents=True, exist_ok=True)
+        vout.write_text(json.dumps(res, indent=2) + "\n")
+        print(f"wrote the verify verdict to {vout}", file=sys.stderr)
         for k, v in res["checks"].items():
             print(f"  {'ok ' if v else 'FAIL'} {k}", file=sys.stderr)
         for k in ("still_open", "new_findings", "parse_errors"):

@@ -140,7 +140,7 @@ def assumed_exposure(f) -> str:
     """Untriaged: worst case, except dev and example paths (one step less than evidence-backed dev_only, so a hint
     never buries a finding) and dependency advisories not on CISA's KEV list. Dependency findings from cve-triage
     (--cve-triage) keep cve-triage's tier."""
-    if f.get("cve_triage"):
+    if f.get("tag") == "[cve-triage]":
         # cve-triage already ranked it (exploitation evidence, its exposure profile and dev scope): severity carries
         # its tier, and at public exposure PRIORITY maps critical/high/medium/low to P0/P1/P2/P3, the same tier
         return "public_unauth"
@@ -149,6 +149,13 @@ def assumed_exposure(f) -> str:
     if f.get("rule") == "vulnerable-dependency" and not f.get("kev"):
         return "auth_end_user"
     return "public_unauth"
+
+
+def chain_id(c) -> str:
+    """A chain's id: its rule, file, agent and blast radius, and for a handoff chain the agent it goes through,
+    so a direct chain and a handoff chain from one agent to the same radius stay apart."""
+    fl = (c["where"].rsplit(":", 1) + ["1"])[0]
+    return S.fingerprint(c["rule"], fl, c["agent"] + c["radius"] + (f"|via:{c['via']}" if c.get("via") else ""))
 
 
 def closed(f) -> bool:
@@ -165,21 +172,24 @@ def priority(f):
 
 
 def chain_items(surface, findings, records, repo):
-    """Surface chains (parallel steps: open while any step is open) plus the agent's chain records."""
+    """Surface chains plus the agent's chain records. A surface chain's steps are in parallel (open while any is
+    open), except a breaks_chain step (an agent handoff), which is in series: closing it alone breaks the chain."""
     by_fp = {f["fingerprint"]: f for f in findings}
     items, broken, rejected = [], [], []
     for c in (surface or {}).get("chains", []):
         steps = [s for s in c["steps"] if s.get("fingerprint")]
         done = [s for s in steps if s["fingerprint"] in by_fp and closed(by_fp[s["fingerprint"]])]
-        if steps and len(done) == len(steps):
-            broken.append({**c, "closed_rules": sorted({by_fp[s["fingerprint"]]["rule"] for s in done})})
+        gate = [s for s in done if s.get("breaks_chain")]
+        par = [s for s in steps if not s.get("breaks_chain")]
+        if gate or (par and all(s in done for s in par)):
+            broken.append({**c, "closed_rules": sorted({by_fp[s["fingerprint"]]["rule"] for s in (gate or done)})})
             continue
         e = c["exposure"] if c["exposure"] in EXPOSURES else "public_unauth"
         sev = c.get("severity") or "critical"
         items.append({"rule": CHAIN_RULE["id"], "severity": sev, "agent": c["agent"], "exposure": e,
                       "entry": c["entry"], "radius": c["blast_radius"], "steps": c["steps"], "where": c["where"],
                       "priority": PRIORITY[sev][EXPOSURES.index(e)], "cookbook": "under-attack", "source": "surface",
-                      "container": c.get("container")})
+                      "container": c.get("container"), "via": c.get("via")})
     for t in records:
         if t.get("kind") != "chain":
             continue
@@ -269,9 +279,9 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
     by_fp = {i["fingerprint"]: i for i in items}
     out_chains = []
     for c in chains:
-        fl = (c["where"].rsplit(":", 1) + ["1"])[0]
-        cid = S.fingerprint(c["rule"], fl, c["agent"] + c["radius"])
+        cid = chain_id(c)
         steps = [s["fingerprint"] for s in c["steps"] if s.get("fingerprint") in by_fp]
+        series = {s["fingerprint"] for s in c["steps"] if s.get("breaks_chain")}
         if c.get("source") == "agent":
             # the agent's own chain record: its steps are prose (not copied in) and its evidence is file:line
             # references; the findings at those lines are its steps where the scan has them
@@ -282,17 +292,25 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
         first, why = None, None
         if steps:
             first = min(steps, key=lambda fp: (AUTONOMY_RANK.get((by_fp[fp]["autonomy"], by_fp[fp]["draft"]), 4),
-                                               0 if by_fp[fp]["change_class"] == "local" else 1))
+                                               0 if by_fp[fp]["change_class"] == "local" else 1,
+                                               0 if fp in series else 1))
             i = by_fp[first]
             why = {0: "an auto-safe fix", 1: "the skill computes the exact edit", 2: "a local change an agent can "
                    "draft for review"}.get(AUTONOMY_RANK.get((i["autonomy"], i["draft"]), 4), "the first step")
-            why = f"{why} ({i['rule']}); the chain stays open until every step is closed"
+            if first in series:
+                why = f"{why} ({i['rule']}); closing this handoff step alone breaks the chain"
+            elif series & set(steps):
+                why = (f"{why} ({i['rule']}); the chain breaks when its handoff step (breaks_with) is closed, or "
+                       "when every other step is")
+            else:
+                why = f"{why} ({i['rule']}); the chain stays open until every step is closed"
         if c.get("source") == "agent" and not steps:
             why = ("an agent-recorded chain whose evidence lines have no scan finding: a person picks the step to "
                    "break from the evidence (cookbook/triage.md)")
         out_chains.append({"chain_id": cid, "agent": c["agent"], "blast_radius": c["radius"],
                            "priority": c["priority"], "exposure": c["exposure"], "source": c.get("source", "surface"),
                            "evidence": c.get("evidence_refs") or [], "steps": steps,
+                           "breaks_with": sorted(series & set(steps)), "via": c.get("via"),
                            "break_first": first, "break_first_why": why})
     order = {"P0": 0, "P1": 1, "P2": 2, "P3": 3}
     items.sort(key=lambda i: (order.get(i["priority"], 9), i["file"], i["line"]))
@@ -364,20 +382,19 @@ def incident_handoff(findings, chains, matrix, surface, repo) -> dict:
         for t in a.get("tools") or []:
             tool_where.setdefault(t["tool"], t["where"])
             agent_of_tool[t["tool"]].add(a["agent"])
-    surf_chain = {(c["agent"], c["blast_radius"]): c for c in surface.get("chains") or []}
+    surf_chain = {(c["agent"], c["blast_radius"], c.get("via")): c for c in surface.get("chains") or []}
     agents = {a["agent"]: a for a in surface.get("agents") or []}
     out_chains, chain_agents = [], set()
     for c in chains:
         if c["priority"] not in hot:
             continue
-        fl = (c["where"].rsplit(":", 1) + ["1"])[0]
-        sc = surf_chain.get((c["agent"], c["radius"])) or {}
+        sc = surf_chain.get((c["agent"], c["radius"], c.get("via"))) or {}
         steps = [{"rule": s.get("rule") or (by_fp.get(s.get("fingerprint")) or {}).get("rule"), "where": s.get("where"),
                   "fingerprint": s.get("fingerprint"), "tool": _ident((by_fp.get(s.get("fingerprint")) or {})
                                                                       .get("tool")) or None,
                   "egress_constrained": bool(s.get("egress_constrained"))} for s in c["steps"] if s.get("where")]
         cont = (agents.get(c["agent"]) or {}).get("container") or {}
-        out_chains.append({"chain_id": S.fingerprint(c["rule"], fl, c["agent"] + c["radius"]),
+        out_chains.append({"chain_id": chain_id(c),
                            "agent": _ident(c["agent"]), "blast_radius": c["radius"], "priority": c["priority"],
                            "exposure": c["exposure"], "source": c.get("source", "surface"), "where": c["where"],
                            "steps": steps, "evidence": c.get("evidence_refs") or [],
@@ -437,7 +454,8 @@ def incident_handoff(findings, chains, matrix, surface, repo) -> dict:
                               "why": "the chain's tool reaches the pod's cloud role" +
                                      (" with unrestricted egress (cloud-account path)" if c["cloud_account_path"]
                                       else "")})
-    hot_agents = chain_agents | {a for t in tools.values() for a in agent_of_tool.get(t["tool"], ())}
+    # tools is keyed by the raw tool name; t["tool"] is the sanitized one (kb://articles/{name} differs)
+    hot_agents = chain_agents | {a for name in tools for a in agent_of_tool.get(name, ())}
     wl: dict = {}
     for name in sorted(hot_agents):
         cont = (agents.get(name) or {}).get("container")
@@ -769,7 +787,7 @@ def main(argv=None):
                          "tag": "[agent]" if x["source"] == "agent" else "[surface]",
                          "message": f"{x['agent']} ({x['exposure']}) reaches {x['radius']}: " +
                                     "; ".join(s["what"][:80] for s in x["steps"][:3]),
-                         "fingerprint": S.fingerprint(x["rule"], fl, x["agent"] + x["radius"])})
+                         "fingerprint": chain_id(x)})
         keep += [{"rule": x["rule"], "severity": x["severity"], "file": x["file"], "line": x["line"], "tag": "[agent]",
                   "message": f"{MATRIX[x['verdict']][2]} (tool {x['tool']})",
                   "fingerprint": S.fingerprint(x["rule"], x["file"], x["tool"] or "")} for x in matrix]
