@@ -26,7 +26,7 @@ import re
 import sys
 from pathlib import Path
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__",
              ".next", ".nuxt", ".angular", "bin", "obj", ".tox", "reports", "runs", "logs", "coverage"} | TEST_DIRS

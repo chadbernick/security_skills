@@ -38,7 +38,7 @@ import ch_fix as FX  # noqa: E402
 import ch_rules as R  # noqa: E402
 import ch_yaml as Y  # noqa: E402
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next",
              "bin", "obj", ".tox", "reports", "runs", "logs", ".terraform", ".cache"} | TEST_DIRS

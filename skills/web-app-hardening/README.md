@@ -27,7 +27,7 @@ Open the repo in your agentic coding tool. Run `/web-app-hardening` to choose wh
 You need **Python 3.11 or newer** and nothing else. Every script uses the standard library only. Check with:
 
 ```bash
-python3 skills/web-app-hardening/scripts/scan.py --version   # web-app-hardening 0.6.1
+python3 skills/web-app-hardening/scripts/scan.py --version   # web-app-hardening 0.7.0
 ```
 
 On Windows, use `py -3` or `python` if `python3` isn't on your `PATH`.

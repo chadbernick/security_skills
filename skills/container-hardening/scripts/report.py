@@ -267,7 +267,8 @@ def remediation_plan(findings, chains, injections, repo) -> dict:
     for f in open_:
         t = f.get("triage") or {}
         it = {k: f.get(k) for k in ("fingerprint", "rule", "severity", "file", "line", "workload", "tool", "cookbook",
-                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related")}
+                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related",
+                                    "review_risk")}
         it.update(priority=priority(f), exposure=t.get("exposure") or assumed_exposure(f),
                   verdict=t.get("verdict") or "untriaged", evidence=t.get("evidence"), chain_ids=[])
         if f.get("tag") != "[ch]":  # a companion scanner's finding: the skill's own wording, not the tool's

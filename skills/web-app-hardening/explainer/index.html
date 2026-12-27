@@ -325,7 +325,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">Web app hardening skill · v0.6.1</p>
+    <p class="kicker">Web app hardening skill · v0.7.0</p>
     <h1 id="hero-title" data-text="An AI attacker maps your app in minutes. Read the same map first.">An AI attacker maps your app in minutes. Read the same map first.</h1>
     <p class="lead one">Automated attackers (ARTEX, XBOW-class agents, LLM exploit chains) start where a pentester would: the routes, the exposed docs, the framework version, the one endpoint that forgot an ownership check. This skill walks a repo the same way, <span class="kw-g">confirms each lead in the code with evidence</span>, and writes a <span class="kw-g">ranked fix plan</span> with containment steps, a patch file and regression tests.</p>
     <figure class="fig reveal">
@@ -657,10 +657,11 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
       <li><b>draft:</b> <code>deterministic</code> means the skill computes the exact edit. <code>agent</code> means an LLM agent may draft a patch for review. <code>none</code> means there is nothing to draft in the repo.</li>
       <li><b>change class:</b> <code>local</code>, <code>key</code>, <code>remote</code>, <code>dependency</code> or <code>architecture</code>, joined with <code>+</code>.</li>
     </ul>
-    <div class="cards c3 reveal">
+    <div class="cards reveal">
       <div class="card" style="--i:0"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>agent · deterministic</span><b class="t">Auto-safe</b><p>The skill computes a one-line edit, with the exact replacement in <code>fix</code>, where flipping the flag can't break legitimate use. An auto-remediation tool may apply it under CI.</p></div>
-      <div class="card warn" style="--i:1"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>Most fixes, and every authorization row (<code>authz:*</code>). An LLM agent may write the patch. A person reviews it and says yes.</p></div>
-      <div class="card crit" style="--i:2"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Rotating a secret left in git history, reviewing a suppression change, investigating planted text.</p></div>
+      <div class="card" style="--i:1"><span class="badge"><svg class="ico"><use href="#i-eye"/></svg>human · deterministic</span><b class="t">Exact, approved one at a time</b><p><code>verify=False</code> back to <code>True</code>, <code>rejectUnauthorized</code> and Go <code>InsecureSkipVerify</code> flipped, <code>yaml.load(x)</code> to <code>yaml.safe_load(x)</code>, cookie <code>httpOnly</code>/<code>secure</code> on. Exact, but a self-signed partner or a script reading the cookie breaks, and <code>review_risk</code> says so. A person approves each one.</p></div>
+      <div class="card warn" style="--i:2"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>Most fixes, and every authorization row (<code>authz:*</code>). An LLM agent may write the patch. A person reviews it and says yes.</p></div>
+      <div class="card crit" style="--i:3"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Rotating a secret left in git history, reviewing a suppression change, investigating planted text.</p></div>
     </div>
 
     <div class="sub">

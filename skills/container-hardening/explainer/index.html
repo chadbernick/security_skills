@@ -352,7 +352,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">Container hardening skill · v0.7.0</p>
+    <p class="kicker">Container hardening skill · v0.8.0</p>
     <h1 id="hero-title" data-text="A shell in one container is a playbook, not a finish line. Read its answers first.">A shell in one container is a playbook, not a finish line. Read its answers first.</h1>
     <p class="lead one">An automated attacker that lands code execution in a container runs the same steps every time, in seconds: <code>id</code>, read the service account token, <code>curl 169.254.169.254</code>, look for <code>docker.sock</code> and host mounts, then <code>kubectl auth can-i --list</code>. Each answer is a setting in a Dockerfile, a Compose file or a manifest. This skill finds those settings, <span class="kw-g">joins them into chains</span> from exposure to blast radius, and writes a <span class="kw-g">ranked fix plan</span> with containment steps and a checked patch file.</p>
     <figure class="fig reveal">
@@ -663,10 +663,11 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
       <li><b>draft:</b> <code>deterministic</code> means the skill computes the edit. <code>agent</code> means an LLM agent may draft it for review. <code>none</code> means there is nothing to draft in the repo.</li>
       <li><b>change class:</b> <code>local</code>, <code>key</code>, <code>remote</code>, <code>dependency</code> or <code>architecture</code>, joined with <code>+</code>.</li>
     </ul>
-    <div class="cards c3 reveal">
+    <div class="cards reveal">
       <div class="card" style="--i:0"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>agent · deterministic</span><b class="t">Auto-safe</b><p>The skill computes the edit, checks the file parses to the original plus that one setting, and rescans it. An auto-remediation tool may apply it under CI.</p></div>
-      <div class="card warn" style="--i:1"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>A non-root <code>USER</code>, the restricted securityContext, RBAC, a NetworkPolicy, removing a privileged mount. An LLM agent may write the patch. A person reviews it and says yes.</p></div>
-      <div class="card crit" style="--i:2"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Nothing to write in the repo: an image digest only the registry knows, a cloud role, a key to rotate, a suppression change to check.</p></div>
+      <div class="card" style="--i:1"><span class="badge"><svg class="ico"><use href="#i-eye"/></svg>human · deterministic</span><b class="t">Exact, approved one at a time</b><p><code>read_only: true</code>, <code>readOnlyRootFilesystem: true</code>, and <code>cap_drop: [ALL]</code> on a service that may run as root. Validated like the auto-safe ones, but a container that writes outside its volumes or needs a default capability stops, and <code>review_risk</code> says so. A person approves each one.</p></div>
+      <div class="card warn" style="--i:2"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>A non-root <code>USER</code>, the restricted securityContext, RBAC, a NetworkPolicy, removing a privileged mount. An LLM agent may write the patch. A person reviews it and says yes.</p></div>
+      <div class="card crit" style="--i:3"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Nothing to write in the repo: an image digest only the registry knows, a cloud role, a key to rotate, a suppression change to check.</p></div>
     </div>
 
     <div class="sub">
@@ -740,7 +741,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
     <div class="sub">
       <span class="num reveal">8.1</span>
       <h3 class="reveal">Measured on clusters built to be broken.</h3>
-      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.7.0, 2026-12-26). SCAN plus SURFACE, companion tools off:</p>
+      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.8.0, 2026-12-26). SCAN plus SURFACE, companion tools off:</p>
       <figure class="fig reveal">
         <div class="ebars">
           <div class="ebar" style="--i:0"><span class="k">K8s Goat</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">19 of 19 a manifest shows</span></div>

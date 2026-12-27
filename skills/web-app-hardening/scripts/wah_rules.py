@@ -179,7 +179,7 @@ RULES = [
          re.compile(r"checksum|etag|cache|fingerprint|file_hash|gravatar|usedforsecurity\s*=\s*False", R)),
     rule("tls-verify-off", "A02", "CWE-295", "API8:2023", "high", {"py", "js", "java", "go"},
          re.compile(r"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\"']?0|"
-                    r"TrustAllCerts|ALLOW_ALL_HOSTNAME_VERIFIER|InsecureSkipVerify", R),
+                    r"TrustAllCerts|ALLOW_ALL_HOSTNAME_VERIFIER|InsecureSkipVerify\s*[:=]\s*true\b", R),
          "TLS certificate verification disabled; man-in-the-middle", "transport",
          # PyJWT's old decode(..., verify=False) is a JWT finding, not a TLS one
          re.compile(r"jwt\.decode\s*\(", R)),
@@ -923,6 +923,124 @@ def deterministic_fix(f: dict, path) -> dict | None:
     return {"file": rel, "line": i + 1, "old_sha256": hashlib.sha256(old.encode("utf-8")).hexdigest(), "new": new}
 
 
+# Exact fixes a person approves one at a time (autonomy human, draft deterministic): each one can break something
+# legitimate, said in review_risk (this skill's words, never repo text).
+REVIEW_RISK = {
+    "tls": "fails against servers with self-signed or private-CA certificates; trust that CA instead "
+           "(verify='/path/ca.pem', NODE_EXTRA_CA_CERTS, a RootCAs pool) rather than turning the check off",
+    "yaml": "fails on YAML that relies on Python-specific tags (!!python/object, !!python/name) or custom "
+            "constructors; plain YAML loads the same",
+    "cookie": "HttpOnly hides the cookie from the page's scripts, so code that reads it stops working; Secure stops "
+              "it being sent over plain http, and express-session behind a TLS proxy also needs "
+              "app.set('trust proxy', 1)",
+}
+JS_TLS = re.compile(r"\b(rejectUnauthorized)(\s*:\s*)false\b")
+GO_TLS = re.compile(r"\b(InsecureSkipVerify)(\s*:\s*)true\b")
+JS_COOKIE_FLAG = re.compile(r"\b(httpOnly|httponly|secure)(\s*:\s*)false\b")
+
+
+def _masked_line(lines, i, old):
+    """The line with string contents blanked, or None when a template literal could be open around it or the line
+    holds a comment (the fix would carry repo prose)."""
+    if "`" in old or "".join(lines[:i]).count("`") % 2:
+        return None
+    masked = STR_MASK.sub(lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + m.group(0)[-1], old)
+    if "//" in masked or "/*" in masked or "*/" in masked:
+        return None
+    return masked
+
+
+def _flip_once(old, masked, rx, value):
+    hits = list(rx.finditer(masked))
+    if len(hits) != 1:
+        return None
+    m = hits[0]
+    return old[:m.start()] + m.group(1) + m.group(2) + value + old[m.end():]
+
+
+def _py_one_change(before: str, after: str, lineno: int, check) -> bool:
+    """The two Python texts parse to the same tree except for one node on `lineno`, which check(a, b, parent)
+    accepts."""
+    import ast
+    try:
+        t0, t1 = ast.parse(before), ast.parse(after)
+    except (SyntaxError, ValueError):
+        return False
+    n0, n1 = list(ast.walk(t0)), list(ast.walk(t1))
+    if len(n0) != len(n1):
+        return False
+    parent = {c: p for p in n0 for c in ast.iter_child_nodes(p)}
+    diffs = []
+    for a, b in zip(n0, n1):
+        if type(a) is not type(b):
+            return False
+        if isinstance(a, ast.Constant) and (a.value is not b.value and a.value != b.value):
+            diffs.append((a, b))
+        elif isinstance(a, ast.Attribute) and a.attr != b.attr:
+            diffs.append((a, b))
+    return len(diffs) == 1 and getattr(diffs[0][0], "lineno", 0) == lineno and \
+        check(diffs[0][0], diffs[0][1], parent)
+
+
+def review_fix(f: dict, path) -> tuple[dict | None, str | None]:
+    """(fix, review_risk) for the instances a person approves, or (None, None)."""
+    import ast
+    import hashlib
+    rule, rel = f["rule"], f["file"]
+    if rule not in ("tls-verify-off", "insecure-deserialization", "cookie-insecure") or path is None or \
+            f.get("multiline") or f.get("exposure_hint") == "non_runtime" or DEV_PATH.search(rel.replace("\\", "/")):
+        return None, None
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None, None
+    if ODD_BREAKS.search(text):
+        return None, None
+    lines = text.splitlines(keepends=True)
+    i = int(f["line"]) - 1
+    if not 0 <= i < len(lines):
+        return None, None
+    old = lines[i].rstrip("\r\n")
+    new, risk = None, None
+    if rel.endswith(".py"):
+        comments = _py_comment_lines(text)
+        if comments is None or i + 1 in comments:
+            return None, None
+        if rule == "tls-verify-off" and "jwt" not in old.lower() and len(re.findall(r"\bverify\s*=\s*False\b", old)) == 1:
+            new, risk = re.sub(r"\b(verify\s*=\s*)False\b", r"\1True", old), "tls"
+
+            def ok(a, b, parent):
+                up = parent.get(a)
+                return a.value is False and b.value is True and isinstance(up, ast.keyword) and up.arg == "verify"
+        elif rule == "insecure-deserialization" and old.count("yaml.load(") == 1 and "Loader" not in old:
+            new, risk = old.replace("yaml.load(", "yaml.safe_load(", 1), "yaml"
+
+            def ok(a, b, parent):
+                call = parent.get(a)
+                return a.attr == "load" and b.attr == "safe_load" and isinstance(a.value, ast.Name) and \
+                    a.value.id == "yaml" and isinstance(call, ast.Call) and len(call.args) == 1 and not call.keywords
+        else:
+            return None, None
+        after = "".join(lines[:i]) + new + lines[i][len(old):] + "".join(lines[i + 1:])
+        if not _py_one_change(text, after, i + 1, ok):
+            return None, None
+    elif lang_for(path) == "js" or path.suffix == ".go":
+        masked = _masked_line(lines, i, old)
+        if masked is None:
+            return None, None
+        if rule == "tls-verify-off" and path.suffix == ".go":
+            new, risk = _flip_once(old, masked, GO_TLS, "false"), "tls"
+        elif rule == "tls-verify-off":
+            new, risk = _flip_once(old, masked, JS_TLS, "true"), "tls"
+        elif rule == "cookie-insecure" and masked.count("(") == masked.count(")") and \
+                len(re.findall(r"(?i)(httponly|http_only|secure)\s*:\s*false", masked)) == 1:
+            new, risk = _flip_once(old, masked, JS_COOKIE_FLAG, "true"), "cookie"
+    if new is None or new == old or hidden_chars(new):
+        return None, None
+    return {"file": rel, "line": i + 1, "old_sha256": hashlib.sha256(old.encode("utf-8")).hexdigest(),
+            "new": new}, REVIEW_RISK[risk]
+
+
 def related_locations(f: dict) -> list[dict]:
     """Other lines that change with this fix, from what the scan already knows: where the SQL string was built
     for a query executed later, or where the request input entered a tainted flow."""
@@ -948,6 +1066,12 @@ def remediation(f: dict, path=None) -> dict:
                        "fixer handles (a PHP or multi-line setting, a conditional or development config, a cookie "
                        "scripts may read, a comment on the line, or the result wouldn't parse); a person reviews "
                        "the change")
+    if "fix" not in out:
+        fx, risk = review_fix(f, path)
+        if fx:
+            out.update(fix=fx, autonomy="human", draft="deterministic", review_risk=risk,
+                       autonomy_reason="the skill computed the exact edit, but it can break something legitimate: "
+                                       "a person approves this one (review_risk)")
     rel = related_locations(f)
     if rel:
         out["related"] = rel

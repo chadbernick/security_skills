@@ -160,9 +160,9 @@ class ComposeFixes(unittest.TestCase):
                                                                      ".dockerignore": ".git\n"})):
             _, fs = fs_of({"compose.yaml": compose, **files})
             cap = one(fs, "cap-drop-missing")
-            self.assertEqual(cap["autonomy"], "human", compose)
-            self.assertNotIn("fix", cap)
-            self.assertIn("root", cap["autonomy_reason"])
+            # not auto-safe; the exact edit goes to the review lane, for a person to approve (test_review_lane)
+            self.assertEqual((cap["autonomy"], cap["draft"]), ("human", "deterministic"), compose)
+            self.assertIn("root", cap["review_risk"])
 
     def test_an_image_with_sudo_keeps_no_new_privileges_human(self):
         _, fs = fs_of({"Dockerfile": "FROM debian:12" + D + "\nRUN apt-get install -y sudo\nUSER 10001\n",
@@ -213,7 +213,7 @@ class Plan(unittest.TestCase):
     def test_plan_and_sarif(self):
         plan, sarif, _ = plan_for(write({"compose.yaml": WEB}))
         self.assertEqual(plan["schema"], "security-skills/remediation-plan/v1")
-        self.assertEqual((plan["skill"], plan["version"]), ("container-hardening", "0.7.0"))
+        self.assertEqual((plan["skill"], plan["version"]), ("container-hardening", "0.8.0"))
         self.assertFalse(plan["auto_remediate_blocked"])
         it = next(i for i in plan["items"] if i["rule"] == "no-new-privileges-missing")
         self.assertEqual((it["autonomy"], it["priority"], it["exposure"], it["verdict"], it["draft_allowed"]),
@@ -345,7 +345,7 @@ class MkpatchHandoff(unittest.TestCase):
             edits, _ = mkpatch.suggest(str(d), fs)
         by = {e["file"]: e for e in edits}
         for f in fs:
-            if f.get("fix") and f["file"] != "k8s/q.yaml":
+            if f.get("fix") and f["autonomy"] == "agent" and f["file"] != "k8s/q.yaml":
                 self.assertIn(f["fix"]["new"].split("\n", 1)[1], by[f["file"]]["new"], f["rule"])
                 self.assertIn(f["fingerprint"], by[f["file"]]["fingerprints"])
         # q has no securityContext: --suggest writes the restricted block (which carries the same line) once

@@ -826,7 +826,7 @@ class Distribution(Case):
             ir.record_step("T-1", "aws-isolate-ec2", "done", by="a", approved_by="ic", override_reason="  ")
         with self.assertRaises(SystemExit):
             self.run_ir("update", "--id", "T-1", "--by", "ic", "--reason", "   ", "--severity", "P2")
-        self.assertEqual(ir.__dict__["VERSION"], "1.1.0")
+        self.assertEqual(ir.__dict__["VERSION"], "1.2.0")
 
     def test_profile_precedence(self):
         self.open()  # T-1 snapshots ./ir-profile.toml (Acme)
@@ -1018,3 +1018,60 @@ class AppHandoff(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FromContainment(Base):
+    """--from-containment: a containment result's changes go on the timeline as contain actions with their rollback;
+    no step is marked done."""
+
+    run_ir = Case.run_ir
+
+    def result(self, **over):
+        key = "sk-" + "live_" + "A" * 24
+        doc = {"schema": "security-skills/containment-result/v1", "case": "C-1", "repo": "support-bot",
+               "branch": "sec/contain-C-1-20261226", "base": "a" * 40, "started_on": "main", "temporary": True,
+               "contained": [{"kind": "tool", "name": "run_diag", "file": "server.py", "commit": "a0868f8",
+                              "revert": "git revert a0868f8", "extra": "dropped"},
+                             {"kind": "mcp", "name": key, "file": ".cursor/mcp.json", "commit": "26a18b8",
+                              "revert": "git revert 26a18b8"}],
+               "not_contained": [{"kind": "tool", "name": "CallTool handler", "reason": "one handler runs every tool"}]}
+        doc.update(over)
+        return self.write("c.json", doc), key
+
+    def open_case(self):
+        rc, _ = self.run_ir("open", "--id", "C-1", "--company", "Acme", "--env", "web", "--type", "web-compromise",
+                            "--severity", "P1", "--commander", "ic")
+        self.assertEqual(rc, 0)
+
+    def test_changes_become_contain_actions_with_rollback(self):
+        self.open_case()
+        p, key = self.result()
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            rc, out = self.run_ir("update", "--id", "C-1", "--by", "ic", "--reason", "contained the tool",
+                                  "--from-containment", str(p))
+        self.assertEqual(rc, 0)
+        self.assertIn("containment result c.json (2 change(s)", out)
+        self.assertIn("credential", err.getvalue())
+        tl = ir.read_timeline("C-1")
+        acts = [e for e in tl if e.get("source") == "containment" and e["kind"] == "action"]
+        self.assertEqual(len(acts), 2)
+        self.assertEqual({e["phase"] for e in acts}, {"contain"})
+        self.assertIn("rollback: git revert a0868f8", acts[0]["text"])
+        self.assertIn("Temporary", acts[0]["text"])
+        self.assertEqual(len([e for e in tl if e.get("source") == "containment" and e["kind"] == "event"]), 1)
+        case = ir.load_case("C-1")
+        self.assertEqual(list(case["steps"]), ["any-declare"])  # nothing marked done
+        everything = "".join(f.read_text() for f in (self.tmp / "incidents/C-1").iterdir())
+        self.assertNotIn(key, everything)
+        self.assertNotIn("dropped", everything)
+        # the same file twice records once
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.run_ir("update", "--id", "C-1", "--by", "ic", "--reason", "again", "--from-containment", str(p))
+        self.assertEqual(len([e for e in ir.read_timeline("C-1") if e.get("source") == "containment"]), 3)
+
+    def test_wrong_case_or_schema_is_refused(self):
+        self.open_case()
+        for over in ({"case": "C-2"}, {"schema": "something-else"}):
+            p, _ = self.result(**over)
+            with self.assertRaises(SystemExit):
+                ir.load_containment(p, "C-1")

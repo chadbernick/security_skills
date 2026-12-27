@@ -237,7 +237,8 @@ def remediation_plan(findings, injections, authz, repo) -> dict:
         t = f.get("triage") or {}
         meta = WR.fix_meta(f["rule"])
         it = {k: f.get(k) for k in ("fingerprint", "rule", "severity", "file", "line", "tool", "cookbook",
-                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related")}
+                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related",
+                                    "review_risk")}
         it.update(priority=priority(f), exposure=t.get("exposure") or assumed_exposure(f),
                   verdict=t.get("verdict") or "untriaged", evidence=_refs(t.get("evidence")) or None, chain_ids=[])
         # findings from an older scan carry no remediation keys: fall back to the rule's metadata, never to agent

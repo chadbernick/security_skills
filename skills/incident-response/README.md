@@ -222,7 +222,7 @@ Open the assistant in the folder where you keep the profile and say what's happe
 | Every 30 minutes | `$IR sitrep --id ACME-001` |
 | MSP joins | `$IR handoff --id ACME-001`, then send `incidents/ACME-001/HANDOFF.md` |
 
-Also useful: `$IR log` (an observation or decision), `$IR update` (severity, scope or IC changes; `--from-handoff FILE` adds an app review's leads to an open case), `$IR evidence add` (register exported files with a hash), `$IR evidence verify`.
+Also useful: `$IR log` (an observation or decision), `$IR update` (severity, scope or IC changes; `--from-handoff FILE` adds an app review's leads to an open case; `--from-containment FILE` records a tool or MCP server that was switched off for the case, with its commit and how to roll it back), `$IR evidence add` (register exported files with a hash), `$IR evidence verify`.
 
 **Leads from an app code review.** If your AI or chatbot app is the target, the llm-app-hardening skill can write an incident handoff from its review of the code: which tools to switch off, which credentials to rotate (where they are, never their values), which containers and MCP servers are involved, and which logs to keep. `--from-handoff` records each lead on the case timeline and in the report and handoff package. They are leads, not actions: nothing is marked done, and every containment step still needs the IC's approval.
 

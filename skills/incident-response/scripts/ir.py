@@ -15,12 +15,15 @@ Subcommands
   open    --id ID --company NAME --env aws,azure,... --type bec,... --severity P1-P4 [--commander NAME]
           [--profile PATH] [--from-handoff FILE]
   update  --id ID --by NAME --reason TEXT [--severity P?] [--add-env ...] [--add-type ...] [--commander NAME]
-          [--profile PATH] [--from-handoff FILE]
+          [--profile PATH] [--from-handoff FILE] [--from-containment FILE]
                                           re-classify or widen an open case; every change is logged as a decision
           --from-handoff: an application incident handoff (incident-handoff/v1, written by a hardening skill that
           reviewed the app's code). Its suggested types (web-compromise, credential-compromise, data-exfil) and
           environments are added, and its leads (chains, tools and MCP servers to disable, credentials to rotate,
           workloads, logs to preserve) go on the timeline. It never marks a step done.
+          --from-containment: a containment result (containment-result/v1, written when a tool or MCP server
+          was disabled for this case). Each change goes on the timeline as a contain action with its commit and
+          rollback; it never marks a step done, and the weakness is still open.
   log     --id ID --text TEXT [--phase PHASE] [--kind event|decision|action|evidence|comms] [--by NAME]
   sweep   --id ID --input PATH [--input PATH ...] [--since ISO] [--until ISO] [--threshold KEY=N ...]
           (or without --id for a one-off sweep that writes nothing)
@@ -64,7 +67,7 @@ import sweep as sweeper  # noqa: E402
 
 md = sweeper.md_cell  # escape attacker-controlled text for markdown tables and lists
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 INCIDENTS_DIR = Path("incidents")
 SEVERITIES = ["P1", "P2", "P3", "P4"]
 KINDS = ["event", "decision", "action", "evidence", "comms"]
@@ -442,6 +445,62 @@ def _app_lead(name, x):
     return f"preserve {x.get('source')}: {x.get('why')}"
 
 
+CONTAINMENT_SCHEMA = "security-skills/containment-result/v1"
+
+
+def load_containment(path, case_id):
+    """Read and normalize a containment-result/v1 file (an auto-remediation tool's `contain` output). Returns
+    (doc, warnings). The file's case must be this case."""
+    p = Path(path)
+    try:
+        raw = json.loads(p.read_text())
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"error: can't read the containment result {p}: {type(e).__name__}")
+    if not isinstance(raw, dict) or raw.get("schema") != CONTAINMENT_SCHEMA:
+        raise SystemExit(f"error: {p} is not a containment result (schema {CONTAINMENT_SCHEMA})")
+    if raw.get("case") != case_id:
+        raise SystemExit(f"error: {p} is for case {md(str(raw.get('case')), 64)}, not {case_id}")
+    warn = []
+    doc = {"schema": CONTAINMENT_SCHEMA, "file": p.name, "sha256": _sha256(p)}
+    for k, n in (("repo", 120), ("branch", 200), ("base", 64), ("started_on", 200), ("generated", 40),
+                 ("handoff", 200), ("handoff_sha256", 64)):
+        doc[k] = _app_value(str(raw.get(k) or ""), warn)[:n]
+    for name, keys in (("contained", ("kind", "name", "file", "commit", "revert")),
+                       ("not_contained", ("kind", "name", "reason"))):
+        items = raw.get(name) if isinstance(raw.get(name), list) else []
+        doc[name] = [{k: _app_value(x[k], warn) for k in keys if k in x} for x in items[:APP_MAX_ITEMS]
+                     if isinstance(x, dict)]
+    return doc, sorted(set(warn))
+
+
+def record_containment(case_id, doc, by=None):
+    """Put each containment change on the timeline (phase contain) with its commit and rollback. Records only: no
+    plan step is marked done, and the weakness itself is still open."""
+    case = load_case(case_id)
+    seen = case.setdefault("containments", [])
+    if any(c.get("sha256") == doc["sha256"] for c in seen):
+        return 0
+    out = case_dir(case_id) / f"containment-{doc['sha256'][:12]}.json"
+    out.write_text(json.dumps(doc, indent=2))
+    seen.append({k: doc[k] for k in ("file", "sha256", "repo", "branch", "base", "generated")}
+                | {"saved_as": out.name, "ts": now(), "by": by, "contained": len(doc["contained"])})
+    save_case(case)
+    n = 0
+    for x in doc["contained"]:
+        append_timeline(case_id, "action", f"Containment applied in {md(doc['repo'], 120)} on branch "
+                        f"{md(doc['branch'], 200)}: {md(str(x.get('kind')), 20)} {md(str(x.get('name')), 160)} "
+                        f"disabled in {md(str(x.get('file')), 200)} (commit {md(str(x.get('commit')), 40)}; rollback: "
+                        f"{md(str(x.get('revert')), 120)}). Temporary: the weakness is still in the code, and the "
+                        "branch still has to be deployed", phase="contain", by=by, source="containment")
+        n += 1
+    for x in doc["not_contained"]:
+        append_timeline(case_id, "event", f"Containment not applied: {md(str(x.get('kind')), 20)} "
+                        f"{md(str(x.get('name')), 160)}: {md(str(x.get('reason')), 300)}", phase="contain", by=by,
+                        source="containment")
+        n += 1
+    return n
+
+
 def record_app_handoff(case_id, doc, by=None):
     """Save the normalized handoff in the case folder and put each lead on the timeline. Records only: no step is
     marked done or skipped, and nothing is run."""
@@ -492,7 +551,7 @@ def app_handoff_lines(docs):
 
 
 def update_case(case_id, by, reason, severity=None, add_envs=(), add_types=(), commander=None, profile_path=None,
-                handoff=None):
+                handoff=None, containment=None):
     """Re-classify or widen an open case. Every change is a recorded decision with a reason."""
     by, reason = (by or "").strip() or None, (reason or "").strip() or None
     if not (by and reason):
@@ -522,6 +581,9 @@ def update_case(case_id, by, reason, severity=None, add_envs=(), add_types=(), c
         changes.append(f"profile reloaded from {profile_path}")
     if handoff:
         changes.append(f"application handoff {handoff['file']} from {handoff['skill']}")
+    if containment:
+        changes.append(f"containment result {containment['file']} ({len(containment['contained'])} change(s) on "
+                       f"{md(containment['branch'], 200)})")
     if not changes:
         raise SystemExit("error: nothing to change")
     save_case(case)
@@ -529,6 +591,9 @@ def update_case(case_id, by, reason, severity=None, add_envs=(), add_types=(), c
                     phase=case["phase"], by=by)
     if handoff:
         record_app_handoff(case_id, handoff, by=by)
+        case = load_case(case_id)
+    if containment:
+        record_containment(case_id, containment, by=by)
         case = load_case(case_id)
     notes = []
     if "insider" in new_types:
@@ -1148,6 +1213,8 @@ def main(argv=None):
     s.add_argument("--commander")
     s.add_argument("--profile")
     s.add_argument("--from-handoff", metavar="FILE", help="record an application incident handoff in this case")
+    s.add_argument("--from-containment", metavar="FILE", help="record a containment result (containment-result/v1): "
+                                                              "what was disabled, its commit and rollback")
 
     s = sub.add_parser("drill")
     s.add_argument("--scenario", choices=list(drill.SCENARIOS))
@@ -1287,10 +1354,15 @@ def main(argv=None):
             handoff, warns = load_app_handoff(a.from_handoff)
             for w in warns:
                 print(f"warning: handoff: {w}", file=sys.stderr)
+        cont = None
+        if a.from_containment:
+            cont, warns = load_containment(a.from_containment, a.id)
+            for w in warns:
+                print(f"warning: containment: {w}", file=sys.stderr)
         case, changes, notes = update_case(a.id, a.by, a.reason, a.severity,
                                            _csv(a.add_env, envs_all, "env") if a.add_env else [],
                                            _csv(a.add_type, types_all, "type") if a.add_type else [],
-                                           a.commander, a.profile, handoff=handoff)
+                                           a.commander, a.profile, handoff=handoff, containment=cont)
         print("updated: " + "; ".join(changes))
         for n in notes:
             print(n)

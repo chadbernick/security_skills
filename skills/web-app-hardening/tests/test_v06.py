@@ -119,12 +119,16 @@ class PerFinding(unittest.TestCase):
     def test_js_cookie_secure_only_on_a_one_line_cookie_call(self):
         f = one({"server.js": "res.cookie('sid', v, { httpOnly: true, secure: false });\n"}, "cookie-insecure")
         self.assertEqual(f["fix"]["new"], "res.cookie('sid', v, { httpOnly: true, secure: true });")
-        for code in ("app.use(session({ secret: s, cookie: { secure: false } }));\n",   # needs trust proxy
-                     "res.cookie('theme', v, { httpOnly: false });\n",                  # scripts may read it
-                     "res.cookie('sid', v, { secure: false }); // see the docs\n"):     # repo prose on the line
+        # not auto-safe: session middleware needs trust proxy, scripts may read a cookie. A person approves the
+        # exact edit (the review lane, test_review_lane)
+        for code in ("app.use(session({ secret: s, cookie: { secure: false } }));\n",
+                     "res.cookie('theme', v, { httpOnly: false });\n"):
             f = one({"server.js": code}, "cookie-insecure")
-            self.assertEqual(f["autonomy"], "human", code)
-            self.assertNotIn("fix", f, code)
+            self.assertEqual((f["autonomy"], f["draft"]), ("human", "deterministic"), code)
+            self.assertTrue(f["review_risk"])
+        f = one({"server.js": "res.cookie('sid', v, { secure: false }); // see the docs\n"}, "cookie-insecure")
+        self.assertEqual(f["autonomy"], "human")  # repo prose on the line: no edit at all
+        self.assertNotIn("fix", f)
 
     def test_related_lines_from_the_scan(self):
         code = FLASK + ("import sqlite3\ndb = sqlite3.connect('x')\ndef u():\n    uid = request.args['id']\n"

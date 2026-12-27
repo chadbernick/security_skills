@@ -68,11 +68,15 @@ class PerFinding(unittest.TestCase):
         self.assertEqual(len(f["fix"]["old_sha256"]), 64)
 
     def test_instances_the_fixer_refuses_are_human(self):
-        for code in ("head = torch.load('/srv/head.pt', weights_only=False)\n",   # an explicit opt-out
-                     "head = torch.load(\n    '/srv/head.pt')\n"):                  # spans lines
-            f = next(x for x in self.fs({"m.py": SDK + "import torch\n" + code}) if x["rule"] == "model-unsafe-load")
-            self.assertEqual(f["autonomy"], "human", code)
-            self.assertNotIn("fix", f)
+        code = "head = torch.load(\n    '/srv/head.pt')\n"  # spans lines
+        f = next(x for x in self.fs({"m.py": SDK + "import torch\n" + code}) if x["rule"] == "model-unsafe-load")
+        self.assertEqual(f["autonomy"], "human", code)
+        self.assertNotIn("fix", f)
+        # an explicit opt-out gets the exact edit, for a person to approve (test_review_lane)
+        code = "head = torch.load('/srv/head.pt', weights_only=False)\n"
+        f = next(x for x in self.fs({"m.py": SDK + "import torch\n" + code}) if x["rule"] == "model-unsafe-load")
+        self.assertEqual((f["autonomy"], f["draft"]), ("human", "deterministic"))
+        self.assertTrue(f["fix"] and f["review_risk"])
 
     def test_hidden_unicode_fix_never_carries_the_hidden_text(self):
         f = next(x for x in self.fs({"agent.py": SDK, "prompts/p.md": f"Be kind.{TAGS}\n"})

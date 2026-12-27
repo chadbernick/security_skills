@@ -210,6 +210,86 @@ FIX = {
 }
 
 
+# Fixes the skill computes exactly but a person approves, one at a time (autonomy human, draft deterministic): each
+# can break something legitimate, said in review_risk (written here, never repo text) so the reviewer can decide
+# in seconds. auto-remediate applies one only with the person's approval bound to the fix's hash.
+REVIEW_RISK = {
+    "torch-weights-only": "fails to load a checkpoint that stores pickled Python objects (custom classes); convert "
+                          "it to plain tensors or safetensors",
+    "numpy-allow-pickle": "fails to load an .npy/.npz that holds object arrays; store plain arrays instead",
+    "keras-safe-mode": "fails to load a model with Lambda layers; rebuild them as registered custom layers",
+    "model-remote-code": "fails to load a model that needs its own modeling code; vendor and review that code (pin "
+                         "revision=) or pick a model supported by the library",
+    "mcp-localhost-rebinding": "rejects requests whose Host or Origin isn't in allowed_hosts / allowed_origins; "
+                               "list every host and origin the server is reached by",
+    "ssrf-redirect-follow": "a 3xx comes back as the response instead of being followed; a fetch that relied on "
+                            "redirects gets the redirect (check the Location host before following it yourself)",
+    "agent-loop-unbounded": "runs that need more steps than the new limit stop with an error; raise it to what the "
+                            "task needs, and keep a spend cap",
+    "cleartext-endpoint": "fails unless the endpoint serves https at the same host and port (put TLS in front of "
+                          "it, or use the provider's https URL)",
+}
+REVIEW_RULES = {"model-unsafe-load", "model-remote-code", "mcp-localhost-rebinding", "ssrf-redirect-follow",
+                "agent-loop-unbounded", "model-endpoint-cleartext", "mcp-remote-cleartext"}
+STEP_BOUND = {"recursion_limit": 25}  # LangGraph's own default; other step limits get 20
+
+
+def _swap_once(old: str, pattern: str, repl: str) -> str | None:
+    """old with the one match of pattern replaced, or None when it matches zero or several times."""
+    ms = list(re.finditer(pattern, old))
+    if len(ms) != 1:
+        return None
+    m = ms[0]
+    return old[:m.start()] + m.expand(repl) + old[m.end():]
+
+
+def review_fix(f: dict, old: str) -> tuple[str | None, str | None]:
+    """(new line, review_risk key) for the instances a person approves, or (None, None)."""
+    rule, sev = f["rule"], f["severity"]
+    if rule == "model-unsafe-load" and sev != "medium":
+        for pat, repl, risk in ((r"\bweights_only\s*=\s*False\b", "weights_only=True", "torch-weights-only"),
+                                (r"\ballow_pickle\s*=\s*True\b", "allow_pickle=False", "numpy-allow-pickle"),
+                                (r"\bsafe_mode\s*=\s*False\b", "safe_mode=True", "keras-safe-mode")):
+            new = _swap_once(old, pat, repl)
+            if new:
+                return new, risk
+    elif rule == "model-remote-code":
+        return _swap_once(old, r"\btrust_remote_code\s*=\s*True\b", "trust_remote_code=False"), rule
+    elif rule == "mcp-localhost-rebinding" and f["file"].endswith(".py"):
+        new = old
+        for kw in ("enable_dns_rebinding_protection", "validate_origin"):
+            new = re.sub(rf"\b{kw}\s*=\s*False\b", f"{kw}=True", new)
+        return (new if new != old else None), rule
+    elif rule == "ssrf-redirect-follow":
+        if f["file"].endswith(".py"):
+            m = list(re.finditer(r"\brequests\.(get|post|put|patch|delete|head|request)\(", old))
+            if len(m) == 1 and not re.search(r"allow_redirects|\*\*", old):
+                a = m[0].end() - 1
+                b = match_paren(old, a)
+                if b <= len(old) and old[b - 1] == ")" and old[a + 1:b - 1].strip():
+                    return old[:b - 1] + ", allow_redirects=False" + old[b - 1:], rule
+        else:
+            m = list(re.finditer(r"(?<![\w.])fetch\(", old))
+            if len(m) == 1 and "redirect" not in old:
+                a = m[0].end() - 1
+                b = match_paren(old, a)
+                inner = old[a + 1:b - 1]
+                if b <= len(old) and old[b - 1] == ")" and inner.strip() and "," not in inner and \
+                        "{" not in inner and "..." not in inner:
+                    return old[:b - 1] + ', { redirect: "manual" }' + old[b - 1:], rule
+    elif rule == "agent-loop-unbounded":
+        for kw in ("max_iterations", "max_iter", "max_turns", "recursion_limit", "max_steps", "max_rounds",
+                   "max_round", "max_consecutive_auto_reply"):
+            n = STEP_BOUND.get(kw, 20)
+            new = _swap_once(old, rf"\b{kw}\s*=\s*(None|\d{{3,}})\b", f"{kw}={n}") or \
+                _swap_once(old, rf"([\"']{kw}[\"']\s*:\s*)(None|\d{{3,}})\b", rf"\g<1>{n}")
+            if new:
+                return new, rule
+    elif rule in ("model-endpoint-cleartext", "mcp-remote-cleartext"):
+        return _swap_once(old, r"([\"'`])http://(?!localhost|127\.|\[::1\])", r"\1https://"), "cleartext-endpoint"
+    return None, None
+
+
 def fix_meta(rule: str) -> dict:
     a, d, c, why = FIX.get(rule, ("human", "agent", "local", HUMAN))
     return {"autonomy": a, "draft": d, "change_class": c, "why": why}
@@ -3450,7 +3530,10 @@ def deterministic_fix(idx: Index, f: dict) -> dict | None:
     old = lines[i].rstrip("\r\n")
     new = None
     rule = f["rule"]
-    if rule == "hidden-unicode" and TAG_CHARS.search(old):
+    review = None
+    if rule in REVIEW_RULES and not (rule == "model-unsafe-load" and f["severity"] == "medium"):
+        new, review = review_fix(f, old)
+    elif rule == "hidden-unicode" and TAG_CHARS.search(old):
         new = TAG_CHARS.sub("", old)
     elif rule == "model-unsafe-load" and f["severity"] == "medium" and old.count("torch.load(") == 1 and \
             "weights_only" not in old:
@@ -3477,8 +3560,10 @@ def deterministic_fix(idx: Index, f: dict) -> dict | None:
         return None
     # the current line goes in as a hash, not as text: the plan is read by agents, and the line is repo text
     # (for hidden-unicode it IS the hidden instruction). The applier hashes the line on disk and compares.
-    return {"file": f["file"], "line": f["line"], "old_sha256": hashlib.sha256(old.encode()).hexdigest(),
-            "new": new}
+    fx = {"file": f["file"], "line": f["line"], "old_sha256": hashlib.sha256(old.encode()).hexdigest(), "new": new}
+    if review:
+        fx["_review"] = review
+    return fx
 
 
 def related_locations(idx: Index, f: dict) -> list[dict]:
@@ -3520,10 +3605,17 @@ def remediation(idx: Index, f: dict) -> dict:
     m = fix_meta(f["rule"])
     out = {"autonomy": m["autonomy"], "autonomy_reason": m["why"], "draft": m["draft"],
            "change_class": m["change_class"]}
-    if m["draft"] == "deterministic":
+    if m["draft"] == "deterministic" or f["rule"] in REVIEW_RULES:
         fx = deterministic_fix(idx, f)
-        if fx:
+        if fx and fx.get("_review"):
+            risk = REVIEW_RISK[fx.pop("_review")]
+            out.update(fix=fx, autonomy="human", draft="deterministic", review_risk=risk,
+                       autonomy_reason="the skill computed the exact edit, but it can break something legitimate: "
+                                       "a person approves this one (review_risk)")
+        elif fx:
             out["fix"] = fx
+        elif m["draft"] != "deterministic":
+            pass  # a rule a person drafts, and this instance has no exact edit either
         else:
             out.update(autonomy="human", draft="agent", autonomy_reason="this instance isn't one the "
                        "deterministic fixer handles (a multi-line call, an explicit opt-out, or the result "

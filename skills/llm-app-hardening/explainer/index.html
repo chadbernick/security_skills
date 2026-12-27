@@ -426,7 +426,7 @@ pre.fleet-loop{margin:12px 0 0;background:var(--plane);border:1px solid var(--ri
 <!-- 1. WHAT IT IS -->
 <header class="hero" id="what" data-sec>
   <div class="wrap">
-    <p class="kicker">LLM app hardening skill · v0.8.1</p>
+    <p class="kicker">LLM app hardening skill · v0.9.0</p>
     <h1 id="hero-title" data-text="The model is not a security boundary. Whoever writes its input writes its tool calls.">The model is not a security boundary. Whoever writes its input writes its tool calls.</h1>
     <p class="lead one">A tool's arguments are written by whoever puts text in front of the model. That is the user, and also anyone who plants instructions in a web page, email, ticket or document the agent reads. So the questions are about the code around the model: <span class="kw-g">whose data each tool touches and who decided</span>, what a tool argument can reach (SQL, a shell, the filesystem, <code>169.254.169.254</code>), and whether one agent can read private data, read untrusted content and send data out. This skill answers them for an LLM, agent, RAG or MCP app's own code and writes a <span class="kw-g">ranked fix plan</span> with containment steps, a checked patch and regression tests.</p>
     <figure class="fig reveal">
@@ -773,10 +773,11 @@ pre.fleet-loop{margin:12px 0 0;background:var(--plane);border:1px solid var(--ri
       <li><b>draft:</b> <code>deterministic</code> means the skill computes the exact edit. <code>agent</code> means an LLM may draft a patch for review. <code>none</code> means there is nothing to write in the repo.</li>
       <li><b>change class:</b> <code>local</code>, <code>key</code>, <code>remote</code>, <code>dependency</code> or <code>architecture</code>, joined with <code>+</code>. A secret in a prompt is <code>local+key</code>: move it, then rotate it.</li>
     </ul>
-    <div class="cards c3 reveal">
+    <div class="cards reveal">
       <div class="card" style="--i:0"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>agent · deterministic</span><b class="t">Auto-safe</b><p>The skill computes a one-line edit and checks the file still parses. An auto-remediation tool may apply it under CI, and a rescan proves the finding closed.</p></div>
-      <div class="card warn" style="--i:1"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>Most fixes: injecting the caller's identity into a tool, an approval step, a tenant filter on retrieval. An LLM agent may write the patch. A person reads it and says yes.</p></div>
-      <div class="card crit" style="--i:2"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Nothing an LLM should write: breaking a Lethal Trifecta by splitting an agent, or investigating planted instructions and a poisoned tool description.</p></div>
+      <div class="card" style="--i:1"><span class="badge"><svg class="ico"><use href="#i-eye"/></svg>human · deterministic</span><b class="t">Exact, approved one at a time</b><p>The skill computes the edit, but it can break something legitimate, and <code>review_risk</code> says what. A person approves each one, bound to the fix's hash; the gate doesn't block it, since no model wrote it.</p></div>
+      <div class="card warn" style="--i:2"><span class="badge warn"><svg class="ico"><use href="#i-eye"/></svg>human · agent</span><b class="t">Drafted for a person to review</b><p>Most fixes: injecting the caller's identity into a tool, an approval step, a tenant filter on retrieval. An LLM agent may write the patch. A person reads it and says yes.</p></div>
+      <div class="card crit" style="--i:3"><span class="badge crit"><svg class="ico"><use href="#i-lock"/></svg>human · none</span><b class="t">Human only</b><p>Nothing an LLM should write: breaking a Lethal Trifecta by splitting an agent, or investigating planted instructions and a poisoned tool description.</p></div>
     </div>
 
     <div class="sub">
@@ -786,8 +787,8 @@ pre.fleet-loop{margin:12px 0 0;background:var(--plane);border:1px solid var(--ri
       <div class="cards reveal">
         <div class="card" style="--i:0"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>mcp-auto-approve</span><b class="t">Remove the key</b><p>Deletes <code>autoApprove</code>, <code>alwaysAllow</code> or <code>auto_approve</code> from one line of a JSON MCP client config. The client asks the user again; no code changes.</p></div>
         <div class="card" style="--i:1"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>hidden-unicode</span><b class="t">Delete the Tag characters</b><p>Unicode Tag characters have no legitimate use in source, prompts or docs. Deleting them changes nothing a person can see. Bidi controls and zero-width runs are left for a person.</p></div>
-        <div class="card" style="--i:2"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>model-unsafe-load</span><b class="t">Add <code>weights_only=True</code></b><p>Only to a one-line <code>torch.load(...)</code> with no <code>weights_only</code>. That is torch's default from 2.6. An explicit <code>weights_only=False</code>, a call split across lines, and pickle or joblib loads go to a person.</p></div>
-        <div class="card" style="--i:3"><span class="badge"><svg class="ico"><use href="#i-info"/></svg>everything else</span><b class="t">A person reviews it</b><p>Every other rule, and any edit after which the file wouldn't parse. Tool authorization, SQL, shell and fetch fixes touch security logic, so they are drafted at most.</p></div>
+        <div class="card" style="--i:2"><span class="badge good"><svg class="ico"><use href="#i-check"/></svg>model-unsafe-load</span><b class="t">Add <code>weights_only=True</code></b><p>Only to a one-line <code>torch.load(...)</code> with no <code>weights_only</code>. That is torch's default from 2.6. An explicit <code>weights_only=False</code> goes to the approval lane; a call split across lines, and pickle or joblib loads, go to a person.</p></div>
+        <div class="card" style="--i:3"><span class="badge"><svg class="ico"><use href="#i-info"/></svg>everything else</span><b class="t">A person reviews it</b><p>One-line flips that can break legitimate use get an exact edit a person approves (<code>trust_remote_code</code>, <code>allow_pickle</code>, DNS-rebinding protection, redirects, step limits, https endpoints). Tool authorization, SQL, shell and fetch fixes touch security logic, so they are drafted at most.</p></div>
       </div>
       <ul class="pts reveal">
         <li><b>The edit carries a hash, never the line.</b> <code>fix</code> is <code>{file, line, old_sha256, new}</code>: the SHA-256 of the line it replaces, plus the new line. The old text isn't copied because it is repo text, and agents read the plan. For a hidden-Unicode finding that line is the attack. An applier hashes the line on disk and writes nothing if it differs.</li>
@@ -857,7 +858,7 @@ REPORT --fleet reports/ --out reports/fleet.md      # or --format json / csv; --
     <div class="sub">
       <span class="num reveal">9.1</span>
       <h3 class="reveal">Measured on apps built to be broken.</h3>
-      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.8.1, 2026-12-26). <span class="kw-g">32 of 32</span> code-visible weaknesses found on the three real apps; 4 more need the agent.</p>
+      <p class="reveal one">Ground truth lives in <code>bench/expected.json</code> at pinned commits, run with <code>scripts/bench.py</code> (version 0.9.0, 2026-12-26). <span class="kw-g">32 of 32</span> code-visible weaknesses found on the three real apps; 4 more need the agent.</p>
       <figure class="fig reveal">
         <div class="ebars">
           <div class="ebar" style="--i:0"><span class="k">DVLA</span><span class="trk"><span class="fill" style="display:block;--w:100%;--c:var(--good)"></span></span><span class="v">4 of 4</span></div>

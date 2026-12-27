@@ -116,8 +116,9 @@ def _list_add(lines, kl: int, seq, item: str):
 
 # ============================================================ Compose: no-new-privileges, cap_drop
 
-def _compose_fix(ctx: Context, f: dict, lines: list[str]):
-    """(line, new, expect, why-not, related) for no-new-privileges-missing and cap-drop-missing on one service."""
+def _compose_fix(ctx: Context, f: dict, lines: list[str], review: bool = False):
+    """(line, new, expect, why-not, related) for no-new-privileges-missing and cap-drop-missing on one service.
+    review: cap_drop: [ALL] on a service that may run as root, for a person to approve (REVIEW_FIXERS)."""
     rel, wl = f["file"], f.get("workload") or ""
     name = wl.split(":", 1)[1] if wl.startswith("compose:") else None
     cs = next((c for c in ctx.inv.services if c.file == rel and c.name == name), None)
@@ -152,7 +153,7 @@ def _compose_fix(ctx: Context, f: dict, lines: list[str]):
         user = svc.get("user")
         nonroot = (user is not None and not R.user_is_root(user)) or \
             (user is None and not cs.target and info is not None and info.final_root is False)
-        if not nonroot:
+        if not nonroot and not review:
             # a root entrypoint (postgres, mongo, nginx...) chowns its data, switches user or binds :80 with the
             # default capabilities; dropping ALL can stop it starting, so a person decides
             return None, None, None, ("the service may run as root (no non-root user: and no non-root USER in an "
@@ -185,6 +186,45 @@ def _compose_fix(ctx: Context, f: dict, lines: list[str]):
     return line, new, expect, None, []
 
 
+def _compose_rofs(ctx: Context, f: dict, lines: list[str]):
+    """read_only: true on one service (writable-rootfs), for a person to approve: a service that writes outside
+    its volumes and tmpfs mounts stops working."""
+    rel, wl = f["file"], f.get("workload") or ""
+    name = wl.split(":", 1)[1] if wl.startswith("compose:") else None
+    cs = next((c for c in ctx.inv.services if c.file == rel and c.name == name), None)
+    if cs is None:
+        return None, None, None, "the service wasn't found", []
+    if any(x.get("workload") == wl and x["file"] == rel and x["rule"] in SKIP_BASELINE for x in ctx.findings):
+        return None, None, None, "the service runs privileged, in a host namespace or with the runtime socket", []
+    svc, lc = cs.svc, getattr(cs.svc, "lc", {})
+    kl = cs.line
+    if not 0 < kl <= len(lines):
+        return None, None, None, "the service line is out of range", []
+    key_raw = lines[kl - 1]
+    if not re.match(r"^(\s*)([\"']?)" + re.escape(name) + r"\2\s*:\s*(#.*)?$", key_raw):
+        return None, None, None, "the service isn't a plain block mapping (flow style, an anchor or an alias)", []
+    end = max(cs.end, getattr(svc, "end", 0) or 0)
+    if "read_only" in svc:
+        line = lc.get("read_only", 0)
+        if not kl < line <= end:
+            return None, None, None, "read_only comes from a merged anchor that other services share", []
+        raw = lines[line - 1]
+        m = re.match(r"^(\s*read_only\s*:\s*)(false|False|FALSE|no|No|\"false\"|'false')(\s*)$", raw)
+        if not m:
+            return None, None, None, "read_only isn't a plain false on its own line", []
+        new = m.group(1) + "true" + m.group(3)
+    else:
+        j = _next_content(lines, kl - 1)
+        if j is None or j + 1 > end or _indent(lines[j]) <= _indent(key_raw) or lines[j].lstrip()[:1] in "{[-":
+            return None, None, None, "the service body isn't a plain block mapping", []
+        new, line = key_raw + "\n" + " " * _indent(lines[j]) + "read_only: true", kl
+
+    def expect(docs):
+        docs[0]["services"][name]["read_only"] = True
+
+    return line, new, expect, None, []
+
+
 # ============================================================ Kubernetes: allowPrivilegeEscalation: false
 
 def _k8s_target(ctx: Context, f: dict):
@@ -200,7 +240,10 @@ def _k8s_target(ctx: Context, f: dict):
     return hits[0] if len(hits) == 1 else None
 
 
-def _k8s_fix(ctx: Context, f: dict, lines: list[str]):
+def _k8s_fix(ctx: Context, f: dict, lines: list[str], key: str = "allowPrivilegeEscalation", value: bool = False):
+    """(line, new, expect, why-not, related) setting one securityContext key on one container: allowPrivilegeEscalation:
+    false (auto-safe), or readOnlyRootFilesystem: true (REVIEW_FIXERS)."""
+    setting = f"{key}: {'true' if value else 'false'}"
     t = _k8s_target(ctx, f)
     if t is None:
         return None, None, None, "the container wasn't found, or its name isn't unique", []
@@ -209,11 +252,11 @@ def _k8s_fix(ctx: Context, f: dict, lines: list[str]):
     psc = spec.get("securityContext") if isinstance(spec.get("securityContext"), dict) else {}
     if str(R._get(spec, "os", "name") or "").lower() == "windows" or \
             R._get(csc if isinstance(csc, dict) else {}, "windowsOptions") or psc.get("windowsOptions"):
-        return None, None, None, "a Windows pod: Kubernetes doesn't accept allowPrivilegeEscalation there", []
-    if isinstance(csc, dict) and R.truthy(csc.get("allowPrivilegeEscalation")):
-        return None, None, None, "allowPrivilegeEscalation is set to true explicitly, so someone chose it", []
+        return None, None, None, f"a Windows pod: Kubernetes doesn't accept {key} there", []
+    if isinstance(csc, dict) and key in csc:
+        return None, None, None, f"{key} is set explicitly, so someone chose it", []
     caps = R._get(csc if isinstance(csc, dict) else {}, "capabilities", "add")
-    if {R.cap_name(x) for x in R._as_list(caps)} & {"SYS_ADMIN", "ALL"}:
+    if key == "allowPrivilegeEscalation" and {R.cap_name(x) for x in R._as_list(caps)} & {"SYS_ADMIN", "ALL"}:
         return None, None, None, "the container adds SYS_ADMIN, which Kubernetes rejects together with " \
                                  "allowPrivilegeEscalation: false", []
     clc = getattr(c, "lc", {})
@@ -229,13 +272,13 @@ def _k8s_fix(ctx: Context, f: dict, lines: list[str]):
         col = len(m.group(1))
         rest = m.group(2).strip()
         if rest == "{}":
-            new = raw[:col] + "securityContext:\n" + " " * (col + 2) + APE_LINE
+            new = raw[:col] + "securityContext:\n" + " " * (col + 2) + setting
         elif rest == "" or rest.startswith("#"):
             j = _next_content(lines, kl - 1)
             if j is None or not isinstance(csc, dict) or not csc or j + 1 > (getattr(csc, "end", 0) or 0) or \
                     _indent(lines[j]) <= col or lines[j].lstrip()[:1] in "{[-":
                 return None, None, None, "the securityContext body isn't a plain block mapping", []
-            new = raw + "\n" + " " * _indent(lines[j]) + APE_LINE
+            new = raw + "\n" + " " * _indent(lines[j]) + setting
         else:
             return None, None, None, "the securityContext is written in flow style", []
         line = kl
@@ -252,7 +295,7 @@ def _k8s_fix(ctx: Context, f: dict, lines: list[str]):
         j = _next_content(lines, kl - 1)
         if j is not None and _indent(lines[j]) > col:
             return None, None, None, "the value continues on the next line", []
-        new = raw + "\n" + " " * col + "securityContext:\n" + " " * (col + 2) + APE_LINE
+        new = raw + "\n" + " " * col + "securityContext:\n" + " " * (col + 2) + setting
         line = kl
     path = R.WORKLOAD_KINDS[o.kind]
     ident = (o.kind, o.name, o.namespace)
@@ -267,7 +310,7 @@ def _k8s_fix(ctx: Context, f: dict, lines: list[str]):
         sc = cont.get("securityContext")
         if not isinstance(sc, dict):
             cont["securityContext"] = sc = {}
-        sc["allowPrivilegeEscalation"] = False
+        sc[key] = value
 
     return line, new, expect, None, []
 
@@ -329,6 +372,36 @@ def _validated(ctx: Context, f: dict, text: str, lines: list[str], line: int, ne
 
 FIXERS = {("compose", "no-new-privileges-missing"): _compose_fix, ("compose", "cap-drop-missing"): _compose_fix,
           ("k8s", "allow-privilege-escalation"): _k8s_fix}
+# Exact fixes a person approves one at a time (autonomy human, draft deterministic), with what each can break
+# (review_risk, this skill's words). The same validation as the auto-safe ones: the file parses to the original
+# with exactly the one setting changed, and a rescan shows exactly this finding closed.
+ROFS_RISK = ("the container fails if it writes outside its volumes: add a tmpfs (Compose tmpfs:, Kubernetes an "
+             "emptyDir) for every path it writes, such as /tmp, caches, pid and socket files")
+REVIEW_FIXERS = {
+    ("compose", "writable-rootfs"): (_compose_rofs, ROFS_RISK),
+    ("k8s", "writable-rootfs"): (lambda ctx, f, lines: _k8s_fix(ctx, f, lines, "readOnlyRootFilesystem", True),
+                                 ROFS_RISK),
+    ("compose", "cap-drop-missing"): (lambda ctx, f, lines: _compose_fix(ctx, f, lines, review=True),
+                                      "the service may run as root: its entrypoint can need CHOWN, SETUID, SETGID, "
+                                      "DAC_OVERRIDE or NET_BIND_SERVICE (postgres, nginx, mongo do), so add those "
+                                      "back with cap_add, or it won't start"),
+}
+
+
+def review_fix(ctx: Context, f: dict) -> tuple[dict | None, str | None]:
+    """(fix, review_risk) for the instances a person approves, or (None, None)."""
+    entry = REVIEW_FIXERS.get((f.get("kind"), f["rule"]))
+    if entry is None:
+        return None, None
+    fixer, risk = entry
+    text = ctx.text(f["file"])
+    if text is None or ODD_BREAKS.search(text) or re.search("[\udc80-\udcff]", text):
+        return None, None
+    lines = text.split("\n")
+    line, new, expect, why, _ = fixer(ctx, f, lines)
+    if why or _validated(ctx, f, text, lines, line, new, expect):
+        return None, None
+    return {"file": f["file"], "line": line, "old_sha256": sha(lines[line - 1]), "new": new}, risk
 
 
 def deterministic_fix(ctx: Context, f: dict) -> tuple[dict | None, str | None, list]:
@@ -404,6 +477,12 @@ def remediation(ctx: Context, f: dict) -> dict:
             out["fix"] = fx
         else:
             out.update(autonomy="human", draft="agent", autonomy_reason=REFUSED.format(why))
+    if "fix" not in out:
+        fx, risk = review_fix(ctx, f)
+        if fx:
+            out.update(fix=fx, autonomy="human", draft="deterministic", review_risk=risk,
+                       autonomy_reason="the skill computed the exact edit, but it can break something legitimate: "
+                                       "a person approves this one (review_risk)")
     rel = related + [x for x in related_locations(ctx, f) if x not in related]
     if rel:
         out["related"] = rel

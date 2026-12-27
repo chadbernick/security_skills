@@ -255,7 +255,8 @@ def remediation_plan(findings, chains, injections, matrix, repo) -> dict:
     for f in open_:
         t = f.get("triage") or {}
         it = {k: f.get(k) for k in ("fingerprint", "rule", "severity", "file", "line", "tool", "cookbook",
-                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related")}
+                                    "autonomy", "autonomy_reason", "draft", "change_class", "fix", "related",
+                                    "review_risk")}
         it.update(priority=priority(f), exposure=t.get("exposure") or assumed_exposure(f),
                   verdict=t.get("verdict") or "untriaged", evidence=t.get("evidence"), chain_ids=[])
         it["autonomy"] = it["autonomy"] or "human"
