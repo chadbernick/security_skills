@@ -16,3 +16,9 @@ cve-decisions.jsonl
 __pycache__/
 *.pyc
 .DS_Store
+
+# Pipeline state, dashboards and company configs name real repos, paths and findings
+pipeline/state/
+pipeline/dashboard/
+portfolio/*.yaml
+!portfolio/example-company.yaml

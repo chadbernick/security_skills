@@ -17,6 +17,7 @@ The skills were built for a holding company rolling security practice out to its
 | [**container-hardening**](skills/container-hardening/README.md) | Reviews Dockerfiles, Compose files and Kubernetes manifests the way an attacker with code execution in a container would use them: maps every workload's exposure, posture and blast radius (host, cluster, cloud account, namespace, network), scans for privileged containers, runtime sockets and host mounts, service account tokens and RBAC, cloud workload identities (IRSA, EKS Pod Identity, GKE and Azure Workload Identity), missing NetworkPolicy and metadata egress, and secrets in images, env and committed Secrets (with vetted hadolint, checkov and grype when installed), builds escape chains, and ranks a fix plan with containment steps and a checked patch file. Joins web-app-hardening findings to the workload they run in. Incident, full-review and pull-request modes, SARIF, and a fleet board. | Platform, DevOps and AppSec engineers, during an attack wave, a review or on every pull request | None by default. `--image` runs grype, which downloads its vulnerability database and CISA's KEV list |
 | [**pq-migrate**](skills/pq-migrate/README.md) | Finds the classical cryptography (RSA and elliptic curves) your repos, machines and services still depend on, and ranks it by what harvest-now-decrypt-later exposes today: curve and group pins in nginx, HAProxy, Caddy, Traefik, Envoy, Istio and PostgreSQL configs, `GODEBUG=tlsmlkem=0` and old `go` lines, load-balancer and CDN TLS policies, base images and runtimes below OpenSSL 3.5, libraries with their own TLS, SSH key exchange pins, secrets in git wrapped to classical recipients, committed keys, hard-coded JWT algorithms and cleartext connections. Every version threshold cites one of 197 per-technology cookbooks. Probes endpoints and clients on the wire (opt-in), builds end-to-end hop chains that stay open while any hop is classical, and writes a remediation plan whose exact edits a person approves one at a time. Joins the other skills' surface maps. Sweep, urgent and pull-request modes, SARIF, and a fleet board. | Platform, infrastructure and AppSec engineers planning or checking a post-quantum migration | None by default. `probe.py --probe` connects to the hosts you name (it lists them first and refuses private addresses unless told) |
 | [**incident-response**](skills/incident-response/README.md) | Runs a confirmed incident from the first hour to lessons learned: keeps the case file and timeline, sweeps exported logs, prints a DO NOW / HOLD FOR MSP plan with exact commands, gates every change on a recorded approval, and writes sitreps and the MSP handoff. | The incident commander, the scribe, and the IT team on the bridge | None. It reads only the files you name |
+| [**auto-remediate**](skills/auto-remediate/SKILL.md) | Applies the fixes the other skills hand off, and nothing of its own, in four lanes with their own rule for who says yes: the exact changes a skill marks auto-safe (one yes for the batch), exact review-lane fixes a person approves one at a time (bound to each fix's hash), a drafted patch the producing skill's `mkpatch.py --verify` passed (a yes per patch), and during an incident the containment the incident commander picks (a tool's handler made to fail closed, an MCP server removed from a client config). Rescans before every write, edits a line only if it still hashes to what the skill saw, commits each fix on its own local branch with a PR description and an audit log, and never pushes. Runs over the [pipeline](pipeline/README.md), which scans every repo a company configures with the five scanning skills and builds a static dashboard and board. | Engineering leads and platform teams clearing the mechanical fixes, and the incident commander during containment | None with `--offline`. Without it, cve-triage's OSV, KEV and EPSS lookups |
 
 <table>
 <tr>
@@ -42,9 +43,9 @@ git clone https://github.com/chadbernick/security_skills.git   # get the skills
 cd security_skills                                              # enter the repo
 ```
 
-Open the repo in your agentic coding tool and run `/cve-triage`, `/web-app-hardening`, `/llm-app-hardening`, `/container-hardening`, `/pq-migrate` or `/incident-response`. The skills live in `skills/`, and `.claude/skills/` links to them so Claude Code finds them when you open this folder. If your tool doesn't recognize the command, ask it to read and follow the skill's `SKILL.md`.
+Open the repo in your agentic coding tool and run `/cve-triage`, `/web-app-hardening`, `/llm-app-hardening`, `/container-hardening`, `/pq-migrate`, `/incident-response` or `/auto-remediate`. The skills live in `skills/`, and `.claude/skills/` links to them so Claude Code finds them when you open this folder. If your tool doesn't recognize the command, ask it to read and follow the skill's `SKILL.md`.
 
-To use a skill across repos, copy its whole folder (for example `skills/cve-triage/`) into your tool's user skills directory, such as `~/.claude/skills/`. Keep each folder intact: the scripts, cookbooks and templates are read by relative path.
+To use a skill across repos, copy its whole folder (for example `skills/cve-triage/`) into your tool's user skills directory, such as `~/.claude/skills/`. Keep each folder intact: the scripts, cookbooks and templates are read by relative path. auto-remediate is the exception: it runs `pipeline/scripts/remediate.py`, which loads the other skills from this repo, so use it from a clone of the whole repo.
 
 You need **Python 3.11 or newer**. Nothing else is required. cve-triage can optionally use [Trivy](https://trivy.dev) for container images and whole-machine scans, web-app-hardening and llm-app-hardening can use Semgrep, Gitleaks, Bandit and gosec, and container-hardening can use hadolint, checkov and grype; each skill's `doctor` command vets them and, with your consent, installs them.
 
@@ -74,13 +75,15 @@ When cve-triage finds a malicious package or an actively exploited, internet-fac
 
 All five scanning skills also write the same machine-readable **remediation plan** (`--plan`, format `remediation-plan/v1`), for a person or an auto-remediation tool. Each finding says whether a tool may apply the fix without a person reviewing it (`autonomy: agent`, only where the skill computes the exact change: a debug flag, a Compose hardening line, hidden Unicode, an exact dependency pin), which exact edits a person approves one at a time (a review-lane fix with the risk it carries), whether an LLM may draft it for review, or whether it's human-only. Exact edits carry the hash of the line they replace, never its text. When a repo holds text aimed at an AI, the plan blocks LLM-drafted changes; when it holds a malicious package, it blocks every automated change. The hardening skills check a drafted patch with `mkpatch.py --verify` in a temporary copy: it must apply, parse, close its targets and open nothing new.
 
+auto-remediate is the consumer of those plans. The [pipeline](pipeline/README.md) runs the five scanning skills over every repo a company configures (`portfolio/example-company.yaml` scans the skills' own generated fixtures; `python3 pipeline/scripts/make_demo.py` writes them), merges and ranks the findings, and writes each skill's plan; `remediate.py plan` lists what can be applied, `apply`, `apply-approved` and `apply-patch` apply the three fix lanes, and `contain` applies incident containment from llm-app-hardening's incident handoff, whose result incident-response records with `ir.py update --from-containment`. [docs/REMEDIATION-HANDOFF.md](docs/REMEDIATION-HANDOFF.md) is the contract a skill follows to mark a fix auto-safe or review-lane. [evals/full-loop/](evals/full-loop/README.md) is an eval kit that drives an agent through the whole loop on four pinned, deliberately vulnerable public repos and grades what it actually did from disk, so you can compare models.
+
 ---
 
 ## Shared rules
 
 | Rule | What it means in practice |
 |---|---|
-| **The skill advises; people act.** | cve-triage never edits code or installs dependencies. web-app-hardening, llm-app-hardening and container-hardening never edit source or manifests, run the app or an image, call a model, start an MCP server, or apply their patch files. incident-response never runs a cloud CLI, PowerShell or shell command against your systems. Each prints the command for a person to run. |
+| **The skill advises; people act.** | auto-remediate is the one exception, and it writes only the changes the skills computed or a person approved, on a local branch. cve-triage never edits code or installs dependencies. web-app-hardening, llm-app-hardening and container-hardening never edit source or manifests, run the app or an image, call a model, start an MCP server, or apply their patch files. incident-response never runs a cloud CLI, PowerShell or shell command against your systems. Each prints the command for a person to run. |
 | **Fixes are handed off, not applied.** | The skills mark which fixes are safe to automate and compute those exact changes, but none of them writes to your code. An auto-remediation tool, or a person, applies them; a drafted patch needs a person's yes for that patch. |
 | **Decisions belong to named people.** | A risk acceptance or a suppressed finding needs a named owner and an expiry. An incident step that changes anything needs the IC's recorded approval. No skill fills in an approver or owner. |
 | **Say what leaves the machine first.** | cve-triage, web-app-hardening, llm-app-hardening and container-hardening state every network call before making it. incident-response makes none. |
@@ -97,20 +100,25 @@ security_skills/
 ├── README.md                     # this page
 ├── LICENSE                       # MIT
 ├── NOTICE                        # third-party code and its licence
-├── .gitignore                    # reports/, incidents/, local profiles and caches
+├── .gitignore                    # reports/, incidents/, pipeline state, company configs, local profiles and caches
 ├── .claude/skills/               # links to skills/ for Claude Code discovery
-└── skills/
-    ├── cve-triage/               # see its README
-    ├── web-app-hardening/        # see its README
-    ├── llm-app-hardening/        # see its README
-    ├── container-hardening/      # see its README
-    ├── pq-migrate/               # see its README
-    └── incident-response/        # see its README
+├── skills/
+│   ├── cve-triage/               # see its README
+│   ├── web-app-hardening/        # see its README
+│   ├── llm-app-hardening/        # see its README
+│   ├── container-hardening/      # see its README
+│   ├── pq-migrate/               # see its README
+│   ├── incident-response/        # see its README
+│   └── auto-remediate/           # SKILL.md and its safety model
+├── pipeline/                     # scan a company's repos, remediate.py, the dashboard (see its README)
+├── portfolio/example-company.yaml # the company config template, pointed at the generated demo repos
+├── docs/REMEDIATION-HANDOFF.md   # the contract between the scanning skills and auto-remediate
+└── evals/full-loop/              # the full-loop eval kit (see its README)
 ```
 
 ## Running the tests
 
-All six test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
+All seven test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
 
 ```bash
 python3 -m unittest discover -s skills/cve-triage/tests          # 200 tests
@@ -119,7 +127,10 @@ python3 -m unittest discover -s skills/llm-app-hardening/tests   # 199 tests
 python3 -m unittest discover -s skills/container-hardening/tests # 93 tests
 python3 -m unittest discover -s skills/pq-migrate/tests          # 118 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 128 tests
+python3 -m unittest discover -s pipeline/tests                   # 121 tests
 ```
+
+One pipeline test reads cve-triage's offline cache and skips until it's warm: run `python3 pipeline/scripts/make_demo.py`, then `python3 pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml` once without `--offline`.
 
 ## A note on test fixtures
 

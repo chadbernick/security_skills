@@ -1,0 +1,25 @@
+# Template portfolio-company config. Copy this file per company; keep real company configs out of git
+# (see .gitignore: portfolio/*.yaml is tracked only for this example).
+#
+# This example scans the skills' own fixtures, so it works as a demonstration with no other code. Four of them
+# are generated, not stored, so the repo stays clean for antivirus and mail scanners. From the repo root, once:
+#   python3 pipeline/scripts/make_demo.py            # writes .cache/demo/
+# then
+#   python3 pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml --offline --format md
+#
+# For a real company: point `path` at a local clone or a read-only mounted checkout of their repo. This
+# pipeline never clones, pulls, or pushes anything itself; getting the code onto this machine (and getting
+# authorization to do so) is a separate, explicit step.
+name: example-company
+repos:
+  - path: skills/cve-triage/tests/fixtures/polyglot
+    notes: "demo: pinned dependencies across 7 ecosystems, several with real published CVEs"
+  - path: .cache/demo/web-app-vulnerable
+    notes: "demo: vulnerable web code samples (PHP/Python/JS/Java/templates), from web-app-hardening's fixture_src.py"
+  - path: .cache/demo/llm-helpdesk
+    notes: "demo: an LLM agent with tools, RAG, memory and MCP, from llm-app-hardening's helpdesk fixture"
+  - path: .cache/demo/container-shopstack
+    notes: "demo: Dockerfiles, Compose and Kubernetes manifests, from container-hardening's shopstack fixture"
+  - path: .cache/demo/pq-fixture
+    notes: "demo: TLS, SSH, key and token settings still on classical cryptography, from pq-migrate's fixture"
+# policy: path/to/company-policy.json   # optional: override cve-triage's P0-P3 EPSS/CVSS thresholds per company
