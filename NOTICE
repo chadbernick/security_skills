@@ -4,3 +4,8 @@ skills/cve-triage/scripts/cvss4.py is a port of FIRST's CVSS v4.0 reference
 calculator (https://github.com/FIRSTdotorg/cvss-v4-calculator),
 Copyright (c) 2023 FIRST.ORG, Inc., Red Hat, and contributors, used under the
 BSD-2-Clause license. Its notice is kept in that file's header.
+
+skills/pq-migrate/cookbook/, explainer/, signals.tsv and scripts/detect.sh are vendored
+from https://github.com/disler/post-quantum-cryptography-migrator (commit 9236dc1),
+used under the MIT license (skills/pq-migrate/LICENSE). Local changes are listed
+in skills/pq-migrate/UPSTREAM.md.

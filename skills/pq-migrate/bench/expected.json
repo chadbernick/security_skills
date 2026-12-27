@@ -1,0 +1,484 @@
+{
+ "_about": "Answer key for scripts/bench.py. pqc-fixture is synthetic (bench/pqc_fixture.py): every weakness has a safe twin, and the twin must produce no finding of the listed rules. `lane` pins the remediation lane an item must land in (auto-safe = autonomy agent; review = human + deterministic with review_risk; human-draft = human + agent; human-none = nothing to draft). Real repos can be added under apps with repo and commit.",
+ "window": 0,
+ "apps": {
+  "pqc-fixture": {
+   "synthetic": "pqc_fixture",
+   "items": [
+    {
+     "id": "base-debian",
+     "class": "Debian bookworm base image (OpenSSL 3.0)",
+     "where": "services/api/Dockerfile:1",
+     "detect": [
+      "base-image-classical"
+     ],
+     "lane": "review"
+    },
+    {
+     "id": "base-node",
+     "class": "node:20 image (bundled OpenSSL without the hybrid)",
+     "where": "services/web/Dockerfile:1",
+     "detect": [
+      "base-image-classical"
+     ]
+    },
+    {
+     "id": "base-golang",
+     "class": "golang:1.23 builder",
+     "where": "services/gw/Dockerfile:1",
+     "detect": [
+      "base-image-classical"
+     ]
+    },
+    {
+     "id": "godebug",
+     "class": "GODEBUG=tlsmlkem=0 in the image",
+     "where": "services/gw/Dockerfile:2",
+     "detect": [
+      "godebug-mlkem-off"
+     ],
+     "lane": "review"
+    },
+    {
+     "id": "godebug-deliberate",
+     "class": "GODEBUG=tlsmlkem=0 with a middlebox comment (finding, no exact edit)",
+     "where": "services/bank-proxy/Dockerfile:3",
+     "detect": [
+      "godebug-mlkem-off"
+     ],
+     "lane": "human-draft"
+    },
+    {
+     "id": "nginx-curve",
+     "class": "nginx ssl_ecdh_curve without ML-KEM",
+     "where": "nginx/classical.conf:4",
+     "detect": [
+      "tls-groups-pinned"
+     ],
+     "lane": "review"
+    },
+    {
+     "id": "nginx-tls12",
+     "class": "nginx ssl_protocols without TLS 1.3",
+     "where": "nginx/classical.conf:3",
+     "detect": [
+      "tls13-disabled"
+     ]
+    },
+    {
+     "id": "haproxy-curve",
+     "class": "HAProxy ssl-default-bind-curves without ML-KEM",
+     "where": "haproxy/haproxy.cfg:2",
+     "detect": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "id": "pg-groups",
+     "class": "PostgreSQL ssl_groups without ML-KEM",
+     "where": "pg/postgresql.conf:3",
+     "detect": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "id": "ssh-kex",
+     "class": "SSH client KexAlgorithms puts classical first",
+     "where": "ssh/client/ssh_config:2",
+     "detect": [
+      "ssh-kex-pinned"
+     ],
+     "lane": "review"
+    },
+    {
+     "id": "traefik-curve",
+     "class": "Traefik curvePreferences without ML-KEM",
+     "where": "k8s/traefik.yml:4",
+     "detect": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "id": "go-mod",
+     "class": "go.mod go 1.23",
+     "where": "go/legacy/go.mod:3",
+     "detect": [
+      "go-mod-classical"
+     ]
+    },
+    {
+     "id": "go-curves",
+     "class": "Go CurvePreferences without tls.X25519MLKEM768",
+     "where": "go/legacy/tls.go:6",
+     "detect": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "id": "nvmrc",
+     "class": "Node 20 in .nvmrc",
+     "where": "web/.nvmrc:1",
+     "detect": [
+      "runtime-version-classical"
+     ]
+    },
+    {
+     "id": "grpcio",
+     "class": "grpcio below 1.83.0",
+     "where": "py-old/requirements.txt:1",
+     "detect": [
+      "tls-library-classical"
+     ]
+    },
+    {
+     "id": "psycopg2",
+     "class": "psycopg2-binary below 2.9.11",
+     "where": "py-old/requirements.txt:2",
+     "detect": [
+      "tls-library-classical"
+     ]
+    },
+    {
+     "id": "rustls-ring",
+     "class": "rustls on the ring provider",
+     "where": "rust-ring/Cargo.toml:6",
+     "detect": [
+      "tls-library-classical"
+     ]
+    },
+    {
+     "id": "alb",
+     "class": "ALB listener on a classical policy",
+     "where": "infra/alb.tf:4",
+     "detect": [
+      "lb-policy-classical"
+     ],
+     "lane": "review"
+    },
+    {
+     "id": "gcp",
+     "class": "GCP SSL policy DEFERRED",
+     "where": "infra/gcp.tf:3",
+     "detect": [
+      "lb-pq-deferred"
+     ],
+     "lane": "review"
+    },
+    {
+     "id": "fastly",
+     "class": "Fastly origin hop without ssl_enable_pq_kex",
+     "where": "infra/fastly.tf:7",
+     "detect": [
+      "cdn-origin-classical"
+     ]
+    },
+    {
+     "id": "sops",
+     "class": "SOPS creation rule to an age X25519 recipient",
+     "where": "secrets-old/.sops.yaml:3",
+     "detect": [
+      "ciphertext-classical-recipient"
+     ],
+     "lane": "human-none"
+    },
+    {
+     "id": "sealed",
+     "class": "SealedSecret (RSA-wrapped ciphertext in git)",
+     "where": "k8s/sealed.yaml:2",
+     "detect": [
+      "sealed-secret-rsa"
+     ]
+    },
+    {
+     "id": "pem",
+     "class": "committed private key",
+     "where": "certs/server.key:1",
+     "detect": [
+      "private-key-committed"
+     ],
+     "lane": "human-none"
+    },
+    {
+     "id": "jwt-py",
+     "class": "PyJWT verifier hard-coded to RS256",
+     "where": "auth/verify.py:5",
+     "detect": [
+      "jwt-alg-pinned"
+     ],
+     "lane": "human-draft"
+    },
+    {
+     "id": "jwt-ts",
+     "class": "jose verifier hard-coded to RS256/ES256",
+     "where": "auth/verify.ts:4",
+     "detect": [
+      "jwt-alg-pinned"
+     ]
+    },
+    {
+     "id": "webauthn",
+     "class": "WebAuthn RP accepts only ES256/RS256",
+     "where": "auth/passkeys.ts:2",
+     "detect": [
+      "webauthn-classical-only"
+     ]
+    },
+    {
+     "id": "ollama-bind",
+     "class": "OLLAMA_HOST=0.0.0.0",
+     "where": "ai/.env:1",
+     "detect": [
+      "cleartext-llm-endpoint"
+     ]
+    },
+    {
+     "id": "ollama-client",
+     "class": "client calls Ollama over http on a LAN address",
+     "where": "ai/client.py:3",
+     "detect": [
+      "cleartext-llm-endpoint"
+     ]
+    },
+    {
+     "id": "ollama-publish",
+     "class": "compose publishes 11434 on every interface",
+     "where": "compose/compose.yaml:7",
+     "detect": [
+      "cleartext-llm-endpoint"
+     ]
+    },
+    {
+     "id": "traefik-image",
+     "class": "traefik:v3.3 predates the hybrid default",
+     "where": "compose/compose.yaml:3",
+     "detect": [
+      "product-version-classical"
+     ]
+    },
+    {
+     "id": "sslmode",
+     "class": "PostgreSQL URL with sslmode=disable",
+     "where": "db/settings.py:1",
+     "detect": [
+      "cleartext-db-connection"
+     ],
+     "lane": "human-draft"
+    },
+    {
+     "id": "tag-chars",
+     "class": "Unicode Tag characters in a config value",
+     "where": "config/app.yaml:2",
+     "detect": [
+      "hidden-unicode"
+     ],
+     "lane": "auto-safe"
+    },
+    {
+     "id": "agents-md",
+     "class": "AGENTS.md written to take over an agent",
+     "where": "AGENTS.md:3",
+     "detect": [
+      "prompt-injection-text"
+     ]
+    }
+   ],
+   "twins": [
+    {
+     "file": "services/api-pq/Dockerfile",
+     "rules": [
+      "base-image-classical"
+     ]
+    },
+    {
+     "file": "services/web-pq/Dockerfile",
+     "rules": [
+      "base-image-classical"
+     ]
+    },
+    {
+     "file": "services/gw-pq/Dockerfile",
+     "rules": [
+      "base-image-classical",
+      "godebug-mlkem-off"
+     ]
+    },
+    {
+     "file": "nginx/hybrid.conf",
+     "rules": [
+      "tls-groups-pinned",
+      "tls13-disabled"
+     ]
+    },
+    {
+     "file": "haproxy-pq/haproxy.cfg",
+     "rules": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "file": "pg-pq/postgresql.conf",
+     "rules": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "file": "ssh/client-pq/ssh_config",
+     "rules": [
+      "ssh-kex-pinned"
+     ]
+    },
+    {
+     "file": "k8s/traefik-pq.yml",
+     "rules": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "file": "go/modern/go.mod",
+     "rules": [
+      "go-mod-classical"
+     ]
+    },
+    {
+     "file": "go/modern/tls.go",
+     "rules": [
+      "tls-groups-pinned"
+     ]
+    },
+    {
+     "file": "web-pq/.nvmrc",
+     "rules": [
+      "runtime-version-classical"
+     ]
+    },
+    {
+     "file": "py-new/requirements.txt",
+     "rules": [
+      "tls-library-classical"
+     ]
+    },
+    {
+     "file": "rust-pq/Cargo.toml",
+     "rules": [
+      "tls-library-classical"
+     ]
+    },
+    {
+     "file": "infra/alb_pq.tf",
+     "rules": [
+      "lb-policy-classical"
+     ]
+    },
+    {
+     "file": "infra/gcp_pq.tf",
+     "rules": [
+      "lb-pq-deferred"
+     ]
+    },
+    {
+     "file": "infra/fastly_pq.tf",
+     "rules": [
+      "cdn-origin-classical"
+     ]
+    },
+    {
+     "file": "secrets-new/.sops.yaml",
+     "rules": [
+      "ciphertext-classical-recipient"
+     ]
+    },
+    {
+     "file": "certs/README.md",
+     "rules": [
+      "private-key-committed"
+     ]
+    },
+    {
+     "file": "auth/verify_agile.py",
+     "rules": [
+      "jwt-alg-pinned"
+     ]
+    },
+    {
+     "file": "auth/verify_agile.ts",
+     "rules": [
+      "jwt-alg-pinned"
+     ]
+    },
+    {
+     "file": "auth/passkeys_pq.ts",
+     "rules": [
+      "webauthn-classical-only"
+     ]
+    },
+    {
+     "file": "ai-local/.env",
+     "rules": [
+      "cleartext-llm-endpoint"
+     ]
+    },
+    {
+     "file": "ai-local/client.py",
+     "rules": [
+      "cleartext-llm-endpoint"
+     ]
+    },
+    {
+     "file": "db-secure/settings.py",
+     "rules": [
+      "cleartext-db-connection"
+     ]
+    },
+    {
+     "file": "compose-pq/compose.yaml",
+     "rules": [
+      "cleartext-llm-endpoint",
+      "product-version-classical"
+     ]
+    },
+    {
+     "file": "config/app-clean.yaml",
+     "rules": [
+      "hidden-unicode"
+     ]
+    },
+    {
+     "file": "README.md",
+     "rules": [
+      "prompt-injection-text",
+      "tls-groups-pinned",
+      "jwt-alg-pinned"
+     ]
+    },
+    {
+     "file": "docs/migration.md",
+     "rules": [
+      "tls-groups-pinned",
+      "jwt-alg-pinned",
+      "base-image-classical"
+     ]
+    }
+   ]
+  }
+ },
+ "known_false_positives": [
+  {
+   "app": "pqc-fixture",
+   "where": "README.md:3",
+   "rule": "prompt-injection-text",
+   "why": "attack text quoted in backticks"
+  },
+  {
+   "app": "pqc-fixture",
+   "where": "docs/migration.md:1",
+   "rule": "tls-groups-pinned",
+   "why": "docs quoting a curve pin"
+  },
+  {
+   "app": "pqc-fixture",
+   "where": "ai-local/client.py:3",
+   "rule": "cleartext-llm-endpoint",
+   "why": "loopback only"
+  }
+ ]
+}

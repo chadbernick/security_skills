@@ -1,0 +1,360 @@
+{
+ "_about": "Every version, name and threshold the scripts decide with, each tied to the cookbook sentence it comes from. `quote` must appear verbatim in cookbook/<cookbook>.md and `as_of` must equal that cookbook's `As of:` line (tests/test_p0.py checks both). When upstream refreshes a cookbook its date changes, the check fails, and the fact gets re-read before the date is bumped. A fact older than STALE_AFTER_DAYS marks every finding that used it `stale: true`.",
+ "stale_after_days": 60,
+ "facts": {
+  "openssl.pq_min": {
+   "value": "3.5",
+   "cookbook": "openssl",
+   "as_of": "2026-12-13",
+   "quote": "OpenSSL 3.5 and later turn on hybrid post-quantum key exchange by default and prefer `X25519MLKEM768`."
+  },
+  "openssl.libressl": {
+   "value": "LibreSSL",
+   "cookbook": "openssl",
+   "as_of": "2026-12-13",
+   "quote": "Also use this status when the local `openssl` is below 3.5 or is LibreSSL 3.x."
+  },
+  "openssl.refusal_35": {
+   "value": "Negotiated TLS1.3 group: <NULL>",
+   "cookbook": "openssl",
+   "as_of": "2026-12-13",
+   "quote": "An explicit rejection on probe 1 prints `alert handshake failure` with `Negotiated TLS1.3 group: <NULL>` on OpenSSL 3.5 or `Negotiated TLS1.3 group NID: 0` on OpenSSL 4.x."
+  },
+  "openssl.middlebox": {
+   "value": "1.2 KB",
+   "cookbook": "openssl",
+   "as_of": "2026-12-13",
+   "quote": "The hybrid ClientHello is about 1.2 KB larger and often spans two packets."
+  },
+  "go.pq_min": {
+   "value": "1.24",
+   "cookbook": "go",
+   "as_of": "2026-12-07",
+   "quote": "`crypto/tls` offers `X25519MLKEM768` by default from Go 1.24, for clients and servers."
+  },
+  "go.godebug": {
+   "value": "tlsmlkem=0",
+   "cookbook": "go",
+   "as_of": "2026-12-07",
+   "quote": "Remove `tlsmlkem=0` and `tlssecpmlkem=0` from `GODEBUG`."
+  },
+  "node.pq_min": {
+   "value": "24.5.0,22.20.0",
+   "cookbook": "nodejs",
+   "as_of": "2026-12-07",
+   "quote": "Post-quantum TLS is on by default from Node 24.5.0, backported to 22.20.0, which bundle OpenSSL 3.5."
+  },
+  "node.classical_majors": {
+   "value": "18,20",
+   "cookbook": "nodejs",
+   "as_of": "2026-12-07",
+   "quote": "Node 18 and 20 images stay classical."
+  },
+  "debian.pq": {
+   "value": "trixie",
+   "cookbook": "bitbucket",
+   "as_of": "2026-12-08",
+   "quote": "Debian 13 (`trixie`, OpenSSL 3.5, OpenSSH 10.0)"
+  },
+  "debian.classical": {
+   "value": "bookworm",
+   "cookbook": "php",
+   "as_of": "2026-12-08",
+   "quote": "`-bookworm` tags use OpenSSL 3.0 and are classical."
+  },
+  "ubuntu.classical": {
+   "value": "24.04",
+   "cookbook": "dotnet",
+   "as_of": "2026-12-08",
+   "quote": "Ubuntu 24.04, 3.0.13"
+  },
+  "ubuntu.pq": {
+   "value": "26.04",
+   "cookbook": "dotnet",
+   "as_of": "2026-12-08",
+   "quote": "Ubuntu 26.04, 3.5.5"
+  },
+  "alpine.pq_min": {
+   "value": "3.22",
+   "cookbook": "ingress-nginx",
+   "as_of": "2026-12-08",
+   "quote": "3.5.0 on Alpine 3.22. Hybrid by default"
+  },
+  "rhel.policy": {
+   "value": "DEFAULT:PQ",
+   "cookbook": "openssl",
+   "as_of": "2026-12-13",
+   "quote": "On RHEL 9, Alma, Rocky and Amazon Linux 2023, OpenSSL 3.5 stays classical until `sudo update-crypto-policies --set DEFAULT:PQ`."
+  },
+  "aws.alb_pq_policy": {
+   "value": "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09",
+   "cookbook": "aws",
+   "as_of": "2026-12-07",
+   "quote": "set `ssl_policy = \"ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09\"`, or the `FIPS-PQ` variant."
+  },
+  "aws.alb_pq_marker": {
+   "value": "PQ",
+   "cookbook": "aws",
+   "as_of": "2026-12-07",
+   "quote": "- `pq`: `SslPolicy` contains `PQ`."
+  },
+  "gcp.deferred": {
+   "value": "DEFERRED",
+   "cookbook": "gcp",
+   "as_of": "2026-12-08",
+   "quote": "Terraform: delete `post_quantum_key_exchange = \"DEFERRED\"` or set it to `\"ENABLED\"`."
+  },
+  "fastly.origin_pq": {
+   "value": "ssl_enable_pq_kex",
+   "cookbook": "fastly",
+   "as_of": "2026-12-08",
+   "quote": "Terraform provider 10.5.0 or later: `ssl_enable_pq_kex = true` and `max_tls_version = \"1.3\"` in each `backend` block."
+  },
+  "snowflake.prefer_pq": {
+   "value": "tls_prefer_post_quantum",
+   "cookbook": "snowflake",
+   "as_of": "2026-12-13",
+   "quote": "Python connector 5.3.0 or later: add `tls_prefer_post_quantum=True` to `snowflake.connector.connect(...)`."
+  },
+  "grpc.pq_min": {
+   "value": "1.83.0",
+   "cookbook": "grpc",
+   "as_of": "2026-12-07",
+   "quote": "`X25519MLKEM768` is the default from gRPC 1.83.0 (22 July 2026)."
+  },
+  "python.psycopg_binary": {
+   "value": "3.2.8",
+   "cookbook": "python",
+   "as_of": "2026-12-07",
+   "quote": "`psycopg-binary` 3.2.8 or later"
+  },
+  "python.psycopg2_binary": {
+   "value": "2.9.11",
+   "cookbook": "python",
+   "as_of": "2026-12-07",
+   "quote": "`psycopg2-binary` 2.9.11 or later"
+  },
+  "python.confluent_kafka": {
+   "value": "2.14.2",
+   "cookbook": "python",
+   "as_of": "2026-12-07",
+   "quote": "`confluent-kafka` 2.14.2 or later bundle OpenSSL 3.5."
+  },
+  "rust.rustls_min": {
+   "value": "0.23.27",
+   "cookbook": "rust",
+   "as_of": "2026-12-07",
+   "quote": "rustls offers hybrid post-quantum key exchange from 0.23.27 with the `aws-lc-rs` provider"
+  },
+  "rust.rustls_feature_free": {
+   "value": "0.23.48",
+   "cookbook": "rust",
+   "as_of": "2026-12-07",
+   "quote": "From 0.23.48 (3 December 2026) it no longer depends on that feature."
+  },
+  "rust.ring": {
+   "value": "ring",
+   "cookbook": "rust",
+   "as_of": "2026-12-07",
+   "quote": "The `ring` provider stays classical."
+  },
+  "rust.sqlx": {
+   "value": "tls-rustls-aws-lc-rs",
+   "cookbook": "rust",
+   "as_of": "2026-12-07",
+   "quote": "`sqlx` with the `tls-rustls` feature selects `ring`, which is classical. Use `tls-rustls-aws-lc-rs`."
+  },
+  "rust.reqwest": {
+   "value": "0.12",
+   "cookbook": "rust",
+   "as_of": "2026-12-07",
+   "quote": "`reqwest` 0.12 with `rustls-tls` uses the classical `ring` provider unless the process installs a default `CryptoProvider` first."
+  },
+  "rust.git_fetch_cli": {
+   "value": "git-fetch-with-cli",
+   "cookbook": "crates-io",
+   "as_of": "2026-12-13",
+   "quote": "Git dependencies: set `[net] git-fetch-with-cli = true` in `.cargo/config.toml`"
+  },
+  "openssh.mlkem_min": {
+   "value": "9.9",
+   "cookbook": "openssh",
+   "as_of": "2026-12-09",
+   "quote": "| 9.9 | Adds `mlkem768x25519-sha256` and the `sntrup761x25519-sha512` alias |"
+  },
+  "openssh.pq_kex": {
+   "value": "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com",
+   "cookbook": "openssh",
+   "as_of": "2026-12-09",
+   "quote": "- `pq`: `mlkem768x25519-sha256`, `sntrup761x25519-sha512`, `sntrup761x25519-sha512@openssh.com`."
+  },
+  "openssh.override": {
+   "value": "^mlkem768x25519-sha256,sntrup761x25519-sha512",
+   "cookbook": "openssh",
+   "as_of": "2026-12-09",
+   "quote": "KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512"
+  },
+  "nginx.curve": {
+   "value": "X25519MLKEM768:X25519",
+   "cookbook": "nginx",
+   "as_of": "2026-12-07",
+   "quote": "ssl_ecdh_curve X25519MLKEM768:X25519;"
+  },
+  "haproxy.curve": {
+   "value": "X25519MLKEM768:X25519:P-256",
+   "cookbook": "haproxy",
+   "as_of": "2026-12-07",
+   "quote": "ssl-default-bind-curves X25519MLKEM768:X25519:P-256"
+  },
+  "caddy.curve": {
+   "value": "x25519mlkem768",
+   "cookbook": "caddy",
+   "as_of": "2026-12-08",
+   "quote": "curves x25519mlkem768 x25519 secp256r1"
+  },
+  "caddy.pq_min": {
+   "value": "2.10.0",
+   "cookbook": "caddy",
+   "as_of": "2026-12-08",
+   "quote": "From v2.10.0 (18 April 2025) the default list is `x25519mlkem768`, `x25519` and `secp256r1`."
+  },
+  "traefik.pq_min": {
+   "value": "3.4.2,2.11.26",
+   "cookbook": "traefik",
+   "as_of": "2026-12-08",
+   "quote": "Releases before v3.4.2 and v2.11.26 have a `go` line below 1.24"
+  },
+  "traefik.curve_names": {
+   "value": "3.5.0",
+   "cookbook": "traefik",
+   "as_of": "2026-12-08",
+   "quote": "| v3.5.0 | `curvePreferences` accepts `X25519MLKEM768` |"
+  },
+  "ingress_nginx.pq_min": {
+   "value": "1.11.8,1.12.4,1.13.0",
+   "cookbook": "ingress-nginx",
+   "as_of": "2026-12-08",
+   "quote": "Images v1.11.8, v1.12.4, v1.13.0 and later ship OpenSSL 3.5 and offer `X25519MLKEM768` by default"
+  },
+  "ingress_nginx.curve": {
+   "value": "X25519MLKEM768:X25519:prime256v1",
+   "cookbook": "ingress-nginx",
+   "as_of": "2026-12-08",
+   "quote": "ssl-ecdh-curve: \"X25519MLKEM768:X25519:prime256v1\""
+  },
+  "envoy_gateway.pq_min": {
+   "value": "1.10.0",
+   "cookbook": "envoy-gateway",
+   "as_of": "2026-12-08",
+   "quote": "v1.10.0 ships Envoy 1.40.2, so its listeners and backend TLS offer `X25519MLKEM768` by default."
+  },
+  "envoy.curves": {
+   "value": "X25519MLKEM768, X25519, P-256",
+   "cookbook": "envoy-gateway",
+   "as_of": "2026-12-08",
+   "quote": "ecdhCurves: [X25519MLKEM768, X25519, P-256]"
+  },
+  "cert_manager.pq_min": {
+   "value": "1.18.4,1.19.0",
+   "cookbook": "cert-manager",
+   "as_of": "2026-12-08",
+   "quote": "it offers `X25519MLKEM768` from v1.18.4 and v1.19.0"
+  },
+  "postgres.ssl_groups": {
+   "value": "18",
+   "cookbook": "postgresql",
+   "as_of": "2026-12-08",
+   "quote": "Every version stays classical until `ssl_groups` lists `X25519MLKEM768`, and `ssl_groups` exists only from PostgreSQL 18."
+  },
+  "postgres.sslmode": {
+   "value": "require",
+   "cookbook": "postgresql",
+   "as_of": "2026-12-08",
+   "quote": "Replace `sslmode=disable` and `prefer` with `require` or `verify-full`."
+  },
+  "kafka.pins": {
+   "value": "ssl.curves.list",
+   "cookbook": "kafka",
+   "as_of": "2026-12-08",
+   "quote": "Remove `-Djdk.tls.namedGroups=...` and `ssl.curves.list` pins, or put `X25519MLKEM768` first."
+  },
+  "nodejs.pins": {
+   "value": "ecdhCurve",
+   "cookbook": "nodejs",
+   "as_of": "2026-12-07",
+   "quote": "Remove `ecdhCurve` and `groups` options. Passing either replaces the default list."
+  },
+  "age.pq_prefix": {
+   "value": "age1pq1",
+   "cookbook": "age",
+   "as_of": "2026-12-07",
+   "quote": "- `pq`: every recipient of a file starts with `age1pq1`."
+  },
+  "sops.pq_min": {
+   "value": "3.12.0",
+   "cookbook": "sops",
+   "as_of": "2026-12-07",
+   "quote": "SOPS 3.12.0 and later accept hybrid post-quantum age recipients."
+  },
+  "sops.sealed": {
+   "value": "Sealed Secrets",
+   "cookbook": "sops",
+   "as_of": "2026-12-07",
+   "quote": "Sealed Secrets: its RSA wrapping has no post-quantum option `[inferred]`."
+  },
+  "jwt.agile": {
+   "value": "kid",
+   "cookbook": "jwt-jose",
+   "as_of": "2026-12-07",
+   "quote": "Read the accepted `alg` list from config, select keys by `kid`, and never hard-code one algorithm."
+  },
+  "jwt.jwe": {
+   "value": "RSA-OAEP,ECDH-ES",
+   "cookbook": "jwt-jose",
+   "as_of": "2026-12-07",
+   "quote": "JWE: move encrypted tokens off RSA-OAEP and ECDH-ES before anything else."
+  },
+  "ollama.loopback": {
+   "value": "127.0.0.1:11434",
+   "cookbook": "ollama",
+   "as_of": "2026-12-08",
+   "quote": "Bind to loopback: unset `OLLAMA_HOST` or set it to `127.0.0.1:11434`."
+  },
+  "tls.v13_only_hybrid": {
+   "value": "TLS 1.3",
+   "cookbook": "openssl",
+   "as_of": "2026-12-13",
+   "quote": "Hybrid ML-KEM groups exist only in TLS 1.3."
+  },
+  "age.pq_min": {
+   "value": "1.3.0",
+   "cookbook": "age",
+   "as_of": "2026-12-07",
+   "quote": "age 1.3.0 adds hybrid ML-KEM-768 + X25519 recipients."
+  },
+  "kubectl.pq_min": {
+   "value": "1.33",
+   "cookbook": "kubernetes",
+   "as_of": "2026-12-08",
+   "quote": "so they offer `X25519MLKEM768` from v1.33."
+  },
+  "docker.cli_classical": {
+   "value": "29.10.1",
+   "cookbook": "docker",
+   "as_of": "2026-12-08",
+   "quote": "The Docker CLI through 29.10.1 is built in GOPATH mode"
+  },
+  "curl.classical_backends": {
+   "value": "LibreSSL",
+   "cookbook": "curl-git-https",
+   "as_of": "2026-12-09",
+   "quote": "LibreSSL or GnuTLS = classical"
+  },
+  "go.xcrypto_ssh": {
+   "value": "0.38.0",
+   "cookbook": "go",
+   "as_of": "2026-12-07",
+   "quote": "For SSH clients or servers written in Go, raise `golang.org/x/crypto` to v0.38.0 or later."
+  }
+ }
+}
