@@ -426,6 +426,11 @@ class DraftedPatch(unittest.TestCase):
                     "    return db.execute('SELECT * FROM o WHERE id = ? AND c = ?', (order_id, customer_id)).fetchall()"}]
 
     def setUp(self):
+        # apply_patch commits in this process: give git an identity, as CI runners have none
+        saved = {k: os.environ.get(k) for k in GIT_ENV if k != "PATH"}
+        os.environ.update({k: v for k, v in GIT_ENV.items() if k != "PATH"})
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                 for k, v in saved.items()])
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.repo, self.rep = self.tmp / "repo", self.tmp / "reports"
