@@ -154,7 +154,7 @@ security_skills/
 
 ## Running the tests
 
-All eight test suites are offline and need only Python. CI runs them on every push and pull request, on Python 3.11 and 3.13 (Linux) and 3.13 (macOS), plus the demo company offline. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
+All eight test suites are offline and need only Python. CI runs them on every push and pull request, on Python 3.11 and 3.13 on Linux, plus the demo company offline. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
 
 ```bash
 python3 -m unittest discover -s skills/cve-triage/tests          # 200 tests

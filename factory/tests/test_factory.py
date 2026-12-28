@@ -3,6 +3,7 @@ Run: python3 -m unittest discover -s factory/tests"""
 import http.server
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -320,6 +321,14 @@ class PatchLane(unittest.TestCase):
     OLD = "    rows = db.execute(f\"SELECT * FROM users WHERE name = '{name}'\").fetchall()"
 
     def setUp(self):
+        # remediate.py apply-patch commits in a subprocess that inherits this environment; CI runners have no git
+        # identity
+        ident = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t",
+                 "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+        saved = {k: os.environ.get(k) for k in ident}
+        os.environ.update(ident)
+        self.addCleanup(lambda: [os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                                 for k, v in saved.items()])
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.company_name = f"factory-test-{self.tmp.name}"

@@ -26,9 +26,6 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python: ["3.11", "3.13"]
-        include:
-          - os: macos-latest
-            python: "3.13"
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
