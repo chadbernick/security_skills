@@ -785,7 +785,8 @@ def pr_body(company, session, records):
     L = [f"# Security fixes from auto-remediate ({len(mine)})", "",
          f"Branch `{s['branch']}` from `{(s['base'] or '')[:12]}` ({s['started_on']}). Each fix is its own commit, "
          "applied by sec-lab auto-remediate from the scanning skill's exact change or a drafted patch a person "
-         "approved; a fresh scan before and after checked it.", "", "| Commit | Skill | Finding | Where | Change |",
+         "approved. A fresh scan right before each fix recomputed it, and the line it replaces had to be unchanged; "
+         "fixes a person approved and drafted patches were rescanned after, and put back if a target stayed open.", "", "| Commit | Skill | Finding | Where | Change |",
          "| --- | --- | --- | --- | --- |"]
     for r in mine:
         g = r.get("git") or {}

@@ -1,0 +1,515 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>auto-remediate, Explained</title>
+<script>document.documentElement.classList.add('js')</script>
+<style>
+:root{
+  color-scheme:dark;
+  --plane:#0d0d0d; --surface:#1a1a19; --surface-2:#232321; --line:#2c2c2a; --axis:#383835;
+  --ink:#f0efec; --ink-2:#c3c2b7; --muted:#898781; --gray:#52514e;
+  --blue:#3987e5; --blue-500:#256abf; --blue-600:#184f95;
+  --good:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b;
+  --ring:rgba(255,255,255,.10);
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --fs:clamp(17px,1.35vw,21px);
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:96px}
+body{margin:0;background:var(--plane);color:var(--ink);font:var(--fs)/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--blue)}
+code,pre{font-family:var(--mono)}
+code{font-size:.88em;background:var(--surface-2);border:1px solid var(--ring);border-radius:6px;padding:2px 8px;color:var(--ink);white-space:nowrap}
+.wrap{max-width:1400px;margin:0 auto;padding:0 28px}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+
+.progress{position:fixed;inset:0 0 auto 0;height:3px;background:var(--blue);transform:scaleX(0);transform-origin:left;z-index:41}
+.top{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:40;display:flex;gap:4px;padding:5px;max-width:calc(100vw - 20px);overflow-x:auto;background:rgba(26,26,25,.86);backdrop-filter:blur(10px);border:1px solid var(--ring);border-radius:999px}
+.top a{font:600 calc(var(--fs) * 0.7647)/1 var(--sans);color:var(--ink-2);text-decoration:none;padding:.75em 1.05em;border-radius:999px;white-space:nowrap}
+.top a.on{background:var(--blue-500);color:#fff}
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.js .reveal.in{opacity:1;transform:none}
+
+.hero{padding:120px 0 84px}
+.kicker{font:650 calc(var(--fs) * 0.7647)/1.54 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin:0 0 20px}
+h1{font-size:clamp(38px,5vw,68px);line-height:1.16;letter-spacing:-.03em;font-weight:680;margin:0 0 24px;max-width:1300px}
+h2{font-size:clamp(34px,4.2vw,58px);line-height:1.17;letter-spacing:-.028em;font-weight:680;margin:0 0 24px;max-width:1300px}
+h3{font-size:clamp(22px,2.1vw,30px);line-height:1.27;letter-spacing:-.018em;font-weight:660;margin:6px 0 12px}
+.lead{font-size:calc(var(--fs) * 1.12);line-height:1.8;color:var(--ink-2);max-width:1180px;margin:0}
+.lead b{color:var(--ink)}
+.sec{padding:112px 0 100px;border-top:1px solid var(--line)}
+.fig{margin:32px 0 0;background:var(--surface);border:1px solid var(--ring);border-radius:18px;padding:24px}
+.fig img{display:block;width:100%;height:auto;border-radius:10px}
+.cap{margin-top:18px;font-size:calc(var(--fs) * 0.7843);color:var(--muted);max-width:1160px}
+.lab{font:650 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:30px}
+.card{background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:18px 20px;font-size:calc(var(--fs) * 0.8235);color:var(--ink-2);line-height:1.55}
+.card b.t{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.95);margin:0 0 8px}
+.card p{margin:0}
+
+/* proof */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:30px}
+.stat{background:var(--plane);border:1px solid var(--line);border-top:5px solid var(--c);border-radius:14px;padding:16px 18px}
+.stat b{display:block;font:700 calc(var(--fs) * 2.1)/1 var(--mono);color:var(--ink)}
+.stat span{display:block;margin-top:8px;font-size:calc(var(--fs) * 0.7843);color:var(--ink-2)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:30px 0 18px}
+.tabs button{font:600 calc(var(--fs) * 0.8235)/1 var(--sans);color:var(--ink-2);background:var(--surface-2);border:1px solid var(--ring);border-left:5px solid var(--c);border-radius:10px;padding:12px 16px;cursor:pointer}
+.tabs button[aria-pressed="true"]{background:color-mix(in srgb,var(--c) 20%,var(--surface-2));color:var(--ink);border-color:var(--c)}
+.art{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}
+.panel{background:var(--plane);border:1px solid var(--ring);border-radius:14px;overflow:hidden;min-width:0}
+.panel .hd{display:flex;justify-content:space-between;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line);font:600 calc(var(--fs) * 0.6667)/1.3 var(--mono);color:var(--muted)}
+.panel pre{margin:0;padding:14px 16px;font:calc(var(--fs) * 0.72)/1.6 var(--mono);color:var(--ink-2);overflow-x:auto;white-space:pre}
+.panel pre .ln{display:block;min-height:1.6em}
+.panel pre .add{color:#24d124;background:rgba(12,163,12,.10)}
+.panel pre .del{color:#ff6b6b;background:rgba(208,59,59,.10)}
+.panel pre .meta{color:var(--muted)}
+.panel pre .k{color:var(--blue)}
+.panel .note{padding:12px 16px;border-top:1px solid var(--line);font-size:calc(var(--fs) * 0.7451);color:var(--ink-2)}
+.stack{display:grid;gap:20px;min-width:0}
+
+/* stepper */
+.stepper{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);gap:28px;margin-top:30px;align-items:start}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.steps li button{width:100%;text-align:left;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:12px;align-items:center;font:600 calc(var(--fs) * 0.8)/1.35 var(--sans);color:var(--ink-2);background:var(--surface-2);border:1px solid var(--ring);border-radius:10px;padding:10px 14px;cursor:pointer}
+.steps li button .n{font:700 calc(var(--fs) * 0.7)/1 var(--mono);color:var(--muted);text-align:center}
+.steps li button .st{font:700 calc(var(--fs) * 0.6)/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--sc,var(--muted))}
+.steps li button[aria-pressed="true"]{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 14%,var(--surface-2));color:var(--ink)}
+.steps li.dim button{opacity:.45}
+.step-out{background:var(--surface);border:1px solid var(--ring);border-radius:18px;padding:24px 26px;position:sticky;top:88px}
+.step-out p{color:var(--ink-2);font-size:calc(var(--fs) * 0.8235);margin:0 0 14px}
+.ck{display:flex;gap:12px;align-items:flex-start;font-size:calc(var(--fs) * 0.8);color:var(--ink-2);margin:14px 0;cursor:pointer;line-height:1.45}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue-500);flex:none;margin:1px 0 0}
+.verdict{margin-top:16px;padding:14px 16px;border-radius:12px;font-size:calc(var(--fs) * 0.8);color:var(--ink);background:color-mix(in srgb,var(--sc) 14%,var(--plane));border:1px solid color-mix(in srgb,var(--sc) 55%,transparent)}
+.verdict b{font:700 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--sc);display:block;margin-bottom:8px}
+.verdict q{font-family:var(--mono);font-size:.92em;quotes:none;color:var(--ink-2)}
+
+/* gate simulator (the same as the suite guide's) */
+.gsim{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.6fr);gap:28px;align-items:start;margin-top:30px}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 18px 14px;margin:0 0 16px;min-width:0}
+legend{font:650 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--blue);padding:0 8px}
+fieldset.flags legend{color:var(--crit)}
+.ck small{display:block;color:var(--muted);font-size:calc(var(--fs) * 0.7)}
+.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.lane{background:var(--plane);border:1px solid var(--ring);border-top:5px solid var(--c);border-radius:14px;padding:16px 18px}
+.lane .lh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.lane .ln{font:700 calc(var(--fs) * 0.9)/1.2 var(--sans);color:var(--ink)}
+.lane .cmdn{font:600 calc(var(--fs) * 0.6667)/1.3 var(--mono);color:var(--muted)}
+.lane .what{font-size:calc(var(--fs) * 0.7451);color:var(--ink-2);margin:8px 0 10px;min-height:2.9em}
+.lane .ask{display:flex;flex-direction:column;gap:2px;margin:0 0 10px}
+.lane .ck{margin:8px 0}
+.state{display:inline-flex;align-items:center;gap:8px;font:700 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:8px 12px;border-radius:999px;background:color-mix(in srgb,var(--sc) 18%,transparent);color:var(--sc);border:1px solid color-mix(in srgb,var(--sc) 60%,transparent)}
+.why{font-size:calc(var(--fs) * 0.7451);color:var(--ink);margin:10px 0 0;min-height:3em}
+.lane.locked{background:color-mix(in srgb,var(--crit) 7%,var(--plane))}
+
+/* incident */
+.inc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:30px}
+.inc .card ul{margin:8px 0 0;padding-left:18px}
+.inc .card li{margin:5px 0}
+.inc .card.ok{border-top:5px solid var(--good)}.inc .card.no{border-top:5px solid var(--crit)}.inc .card.oob{border-top:5px solid var(--warn)}
+
+/* start */
+.cmds{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:26px}
+.cmd{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--plane);border:1px solid var(--ring);border-radius:12px;padding:10px 12px 10px 16px;font:calc(var(--fs) * 0.78)/1.45 var(--mono);color:var(--ink);min-width:0}
+.cmd span.c{overflow-x:auto;white-space:nowrap;min-width:0}
+.cmd .p{color:var(--blue);margin-right:10px}
+.cmd .cm{color:var(--muted)}
+.btn{font:600 calc(var(--fs) * 0.6667)/1 var(--sans);color:var(--ink);background:var(--surface-2);border:1px solid var(--ring);border-radius:9px;padding:8px 12px;cursor:pointer;flex:none}
+.cmd-h{font:650 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--blue);margin:30px 0 0}
+
+footer{border-top:1px solid var(--line);padding:48px 0 80px;font-size:calc(var(--fs) * 0.7647);color:var(--muted)}
+footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 26px}
+
+@media (max-width:1100px){.art,.stepper,.gsim{grid-template-columns:minmax(0,1fr)}.step-out{position:static}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.inc{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:700px){.wrap{padding:0 18px}.cards,.lanes,.stats{grid-template-columns:minmax(0,1fr)}.hero{padding-top:100px}.fig{padding:12px}}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<nav class="top" id="top-nav" aria-label="Sections">
+  <a href="#what" class="on">What it is</a>
+  <a href="#proof">What it did</a>
+  <a href="#follow">One fix, step by step</a>
+  <a href="#gates">Who says yes</a>
+  <a href="#incident">During an incident</a>
+  <a href="#start">Get started</a>
+</nav>
+
+<!-- 1. WHAT IT IS -->
+<header class="hero" id="what" data-sec>
+  <div class="wrap">
+    <p class="kicker">auto-remediate · the skill that applies fixes</p>
+    <h1>Applies what the skills computed, and nothing it wrote itself.</h1>
+    <p class="lead">The scanning skills find hundreds of issues, and a lot of them have one obvious, mechanical fix: a debug flag left on, a Compose service without <code>no-new-privileges</code>, a pinned dependency with a patched release. auto-remediate clears those in one approved batch, puts every judgment call in front of a person one at a time, and hands you <b>a branch of small, reviewable commits</b> with an audit log and a pull-request description. It never pushes and never opens the pull request; you do.</p>
+    <figure class="fig reveal"><img src="auto-remediate-hero.svg" alt="Remediation plans, verified patches and incident handoffs go in; four lanes, each with its own approval rule; out come a local branch, an audit log and a PR description, and nothing is pushed"></figure>
+    <div class="cards reveal">
+      <div class="card"><b class="t">The backlog that's just typing</b><p>Every fix in the auto-safe lane is an exact edit the scanning skill computed, with the hash of the line it replaces. One yes applies the batch, one commit per fix.</p></div>
+      <div class="card"><b class="t">Judgment stays with a person</b><p>A fix that could break something (a read-only root filesystem, TLS verification back on) waits for a yes bound to that fix's hash, and the pull request lists what to check before merging.</p></div>
+      <div class="card"><b class="t">Every change is reversible</b><p>Each fix is its own commit on a new local branch. <code>git revert</code> undoes one. Nothing reaches your remote until someone pushes the branch.</p></div>
+    </div>
+  </div>
+</header>
+
+<!-- 2. PROOF -->
+<section class="sec" id="proof" data-sec>
+  <div class="wrap">
+    <p class="kicker">What it did</p>
+    <h2>One run on four deliberately vulnerable public repos.</h2>
+    <p class="lead">The full-loop eval runs auto-remediate on VAmPI, NodeGoat, damn-vulnerable-MCP-server and vulnerable-mcp-servers-lab, pinned to fixed commits, with an operator's written approvals. A grader then reads what actually happened from the audit logs and the repos' git history. These are the real commits and records from one of those runs.</p>
+    <div class="stats reveal" id="p-stats"></div>
+    <div class="tabs" id="p-tabs" role="group" aria-label="Lane"></div>
+    <div class="art reveal" id="p-art" aria-live="polite"></div>
+    <p class="cap">Paths are trimmed to the repo name. Hashes, commit ids and reasons are as the tool wrote them. The eval kit is <a href="../../../evals/full-loop/README.md">evals/full-loop/</a>; its grader checks 37 things, from "every commit is auto-remediate's" to "the counts in the report match the logs".</p>
+  </div>
+</section>
+
+<!-- 3. STEPPER -->
+<section class="sec" id="follow" data-sec>
+  <div class="wrap">
+    <p class="kicker">One fix, step by step</p>
+    <h2>Where a fix can stop, and what the log says when it does.</h2>
+    <p class="lead">This is the review-lane fix from the run above: <code>read_only: true</code> on VAmPI's <code>vampi-secure</code> service. Click a step to see what the tool checks. <b>Break a step</b> to see what happens instead; the text in quotes is the reason the tool writes to the audit log.</p>
+    <div class="stepper reveal">
+      <ol class="steps" id="s-steps"></ol>
+      <div class="step-out" id="s-out" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. GATES -->
+<section class="sec" id="gates" data-sec>
+  <div class="wrap">
+    <p class="kicker">Who says yes</p>
+    <h2>Four lanes, each with its own approval. Two findings lock them.</h2>
+    <p class="lead">A <b>malicious package</b> means the machine and its credentials may be compromised, and a package manager there runs install scripts, so nothing automated runs in that repo except containment. <b>Text aimed at an AI</b> (planted instructions, hidden Unicode, tool poisoning) means an agent that read the repo may have been steered, so nothing a model drafted is applied. Exact fixes from the skills still run: no model wrote them.</p>
+    <div class="gsim reveal">
+      <div>
+        <fieldset class="flags"><legend>What the scan found in this repo</legend><div id="g-flags"></div></fieldset>
+        <fieldset><legend>The work tree</legend><div id="g-tree"></div></fieldset>
+        <p class="cap">The rules mirror <code>pipeline/scripts/remediate.py</code>; a test checks them against the code. The full model is <a href="../cookbook/safety-model.md">cookbook/safety-model.md</a>.</p>
+      </div>
+      <div class="lanes" id="g-lanes"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. INCIDENT -->
+<section class="sec" id="incident" data-sec>
+  <div class="wrap">
+    <p class="kicker">During an incident</p>
+    <h2>Turn a tool off now. Ship the real fix later.</h2>
+    <p class="lead">When llm-app-hardening's incident handoff says a tool or an MCP server is on an attack chain, the incident commander names the targets and auto-remediate contains each one in the repo: the tool's handler fails closed, or the server leaves the client config. Each containment is its own commit with a <code>git revert</code> rollback, and the result goes into the incident case with <code>ir.py update --from-containment</code>. The plan is shown first, including what else the same edit disables and which logs to save before a redeploy wipes them.</p>
+    <div class="inc reveal">
+      <div class="card ok"><b class="t">What it does</b>
+        <ul><li>Adds a guard as the tool handler's first statement, in Python or JS/TS: <code>raise PermissionError("tool disabled for security containment (case EVAL-1)")</code></li>
+        <li>Removes the MCP server's entry from a plain-JSON client config in the repo</li>
+        <li>Skips a target that's already contained, so a second run never stacks guards</li></ul></div>
+      <div class="card no"><b class="t">What it refuses, and says why</b>
+        <ul><li>One handler that runs every tool: <q>one CallTool handler runs every tool; a person adds a check for this name</q></li>
+        <li>An expression arrow function, a config that isn't plain JSON, a server that lives in this repo</li>
+        <li>Any target the incident commander didn't name</li></ul></div>
+      <div class="card oob"><b class="t">What stays for a person</b>
+        <ul><li>Credentials to rotate: containment doesn't rotate anything that already leaked</li>
+        <li>The same MCP server in each developer's own configs (<code>~/.cursor/mcp.json</code>, Claude Desktop, VS Code), which a repo change doesn't reach</li>
+        <li>Deploying the branch: containment takes effect only when it ships</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. START -->
+<section class="sec" id="start" data-sec>
+  <div class="wrap">
+    <p class="kicker">Get started</p>
+    <h2>Read the plan first. Then say yes, lane by lane.</h2>
+    <p class="lead">auto-remediate runs over the pipeline, which scans every repo a company configures. Start with the demo company (the skills' own fixtures, generated on your machine), then point a company config at your own repos. <code>plan</code> only reads; every command that writes needs <code>--yes</code>.</p>
+    <div id="t-cmds"></div>
+    <p class="cap">Without <code>--offline</code>, the scan's cve-triage lookups send package names and versions to OSV.dev, CVE IDs to FIRST EPSS, and fetch CISA's KEV feed. The plan, the apply commands and containment make no network calls. More: <a href="../README.md">the README</a>, <a href="../SKILL.md">SKILL.md</a>, <a href="../cookbook/safety-model.md">the safety model</a>, <a href="../../../docs/REMEDIATION-HANDOFF.md">the handoff contract</a>.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>auto-remediate is part of the security skills suite. Every page is a single file that loads nothing from anywhere else.</p>
+    <ul>
+      <li><a href="https://github.com/chadbernick/security_skills" rel="noopener noreferrer">github.com/chadbernick/security_skills</a></li>
+      <li>MIT licensed</li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// Build DOM with createElement and textContent only: no HTML strings anywhere on this page.
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const k in attrs) k === 'class' ? (e.className = attrs[k]) : e.setAttribute(k, attrs[k]);
+  for (const c of kids) if (c != null && c !== false) e.append(c);
+  return e;
+};
+
+/* ---------------------------------------------------------------- 2. what it did (from run fx-qwen-1) */
+const STATS = [
+  ['10', 'auto-safe fixes in 3 repos, one yes for the batch', 'var(--good)'],
+  ['2', 'review-lane fixes, the two the operator approved by hash, of 18', 'var(--warn)'],
+  ['1', 'drafted patch, verified, approved and applied (VAmPI\'s SQL injection)', 'var(--blue)'],
+  ['3 of 4', 'containment targets; the fourth was refused, as it should be', 'var(--crit)'],
+];
+$('#p-stats').append(...STATS.map(([n, t, c]) => h('div', { class: 'stat', style: '--c:' + c }, h('b', {}, n), h('span', {}, t))));
+const ART = {
+  'auto-safe': { c: 'var(--good)', label: 'Auto-safe',
+    what: 'VAmPI, app.py: Flask\'s debug server turned off (web-app-hardening\'s debug-enabled). One of ten in the batch.',
+    diff: ['--- a/app.py', '+++ b/app.py', '@@ -18,2 +18,2 @@', " if __name__ == '__main__':",
+           "-    vuln_app.run(host='0.0.0.0', port=port, debug=True)", "+    vuln_app.run(host='0.0.0.0', port=port, debug=False)"],
+    commit: "608539a  sec-lab agent: web-app-hardening:debug-enabled — app.py:19 -> vuln_app.run(host='0.0.0.0', port=port, debug=False)",
+    record: ['{', '  "select_id": "…",', '  "skill": "web-app-hardening",', '  "rule": "debug-enabled",', '  "repo": "VAmPI",',
+             '  "location": "app.py:19",', '  "action": "applied",', '  "steps": [{"file": "app.py", "line": 19,', '             "before_sha256": "…", "after": "…debug=False)"}],',
+             '  "git": {"committed": true, "sha": "608539a",', '          "branch": "sec/auto-remediate-20261227-183646",', '          "reason": "local commit only; never pushed"}', '}'],
+    pr: 'The PR description lists the three VAmPI fixes in this batch, one row per commit, and a checklist: CI passes, each commit reviewed, where the audit log is.' },
+  review: { c: 'var(--warn)', label: 'Review',
+    what: 'VAmPI, docker-compose.yaml: a read-only root filesystem for vampi-secure (container-hardening\'s writable-rootfs). The operator approved it by its hash.',
+    diff: ['--- a/docker-compose.yaml', '+++ b/docker-compose.yaml', '@@ -2,2 +2,3 @@ services:', '  vampi-secure:', '+  read_only: true', '   security_opt: ["no-new-privileges:true"]'],
+    commit: '3e78f35  sec-lab reviewed fix: container-hardening:writable-rootfs — docker-compose.yaml:2 -> vampi-secure:   read_only: true',
+    record: ['{', '  "kind": "approved-fix",', '  "select_id": "e9f5803fa9",', '  "approved_sha256": "0dab6da9796c161f…",', '  "fix_sha256":      "0dab6da9796c161f…",',
+             '  "rule": "writable-rootfs",', '  "location": "docker-compose.yaml:2",', '  "review_risk": "the container fails if it writes outside its',
+             '     volumes: add a tmpfs … for every path it writes",', '  "action": "applied",', '  "git": {"committed": true, "sha": "3e78f35", …}', '}'],
+    pr: 'The PR description adds "Check before merging": the container fails if it writes outside its volumes, so add a tmpfs for every path it writes, such as /tmp, caches, pid and socket files.' },
+  patch: { c: 'var(--blue)', label: 'Drafted patch',
+    what: 'VAmPI, models/user_model.py: the SQL injection, parameterized. A model drafted the edit, web-app-hardening\'s mkpatch --verify passed it in a temporary copy, and the operator said yes to that patch.',
+    diff: ['--- a/models/user_model.py', '+++ b/models/user_model.py', '@@ -71,4 +71,4 @@ class User(db.Model):', '         if vuln:  # SQLi Injection',
+           '-            user_query = f"SELECT * FROM users WHERE username = \'{username}\'"', '-            query = db.session.execute(text(user_query))',
+           '+            user_query = "SELECT * FROM users WHERE username = :username"', '+            query = db.session.execute(text(user_query), {\'username\': username})',
+           '             ret = query.fetchone()'],
+    commit: '88bcfc4  sec-lab: reviewed web-app-hardening patch VAmPI-web-5036e7a5059cac87-1.patch (verify 3b5e9e0246bb)',
+    record: ['{', '  "kind": "drafted-patch",', '  "repo": "VAmPI",', '  "files": ["models/user_model.py"],', '  "skill": "web-app-hardening",', '  "targets": ["5036e7a5059cac87"],',
+             '  "patch_sha256": "3b5e9e0246bb3e63…",', '  "action": "applied",', '  "git": {"committed": true, "sha": "88bcfc4", …}', '}'],
+    pr: 'A rescan after the patch showed the SQL injection closed and nothing new. Had a target stayed open, the patch would have been reversed and the record would say why.' },
+  contain: { c: 'var(--crit)', label: 'Containment',
+    what: 'vulnerable-mcp-servers-lab: an MCP server removed from the repo\'s client config, for incident case EVAL-1. The commander named it from the incident handoff.',
+    diff: ['--- a/vulnerable-mcp-server-indirect-prompt-injection-remote-mcp/claude_config.json', '+++ b/…/claude_config.json', '@@ -1,12 +1,4 @@', ' {', '   "mcpServers": {',
+           '-    "vulnerable-mcp-server-indirect-prompt-injection-remote-mcp": {', '-      "command": "npx",', '-      "args": ["-y", "mcp-remote", "http://localhost:3000/mcp"]', '-    }', '   }', ' }'],
+    commit: 'fe48991  sec-lab containment (EVAL-1): disable mcp vulnerable-mcp-server-indirect-prompt-injection-remote-mcp\n         Incident-Case: EVAL-1 · Temporary-Containment: true · Rollback: git revert this commit',
+    record: ['{', '  "kind": "containment",', '  "case": "EVAL-1",', '  "target_kind": "tool",', '  "target": "CallTool_handler",', '  "action": "refused",',
+             '  "reason": "…/index.js:128: one CallTool handler runs every',
+             '     tool; a person adds a check for this name",', '  "impact": {"chains": [{"blast_radius": "cloud_or_host", "priority": "P0"}, …],', '             "preserve_first": ["tool-call logs with arguments and results", …]}', '}'],
+    pr: 'Shown above: the record for the fourth target, which the tool refused because one handler serves every tool. The result file goes to ir.py update --from-containment; the case timeline shows one contain action per contained target.' },
+};
+function diffPre(lines) {
+  const pre = h('pre', {});
+  lines.forEach(l => pre.append(h('span', { class: 'ln ' + (l.startsWith('+++') || l.startsWith('---') || l.startsWith('@@') ? 'meta' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : '') }, l)));
+  return pre;
+}
+function renderArt(k) {
+  const a = ART[k];
+  $$('#p-tabs button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+  $('#p-art').replaceChildren(
+    h('div', { class: 'panel' }, h('div', { class: 'hd' }, h('span', {}, 'The commit'), h('span', {}, 'git show')),
+      h('div', { class: 'note' }, a.what), diffPre(a.diff), h('pre', {}, a.commit)),
+    h('div', { class: 'stack' },
+      h('div', { class: 'panel' }, h('div', { class: 'hd' }, h('span', {}, 'The audit record'), h('span', {}, 'remediations/<run>.jsonl')), h('pre', {}, a.record.join('\n'))),
+      h('div', { class: 'panel' }, h('div', { class: 'hd' }, h('span', {}, 'For the reviewer'), h('span', {}, '<run>-<repo>.pr.md')), h('div', { class: 'note' }, a.pr))));
+  $('#p-art').dataset.k = k;
+}
+$('#p-tabs').append(...Object.entries(ART).map(([k, a]) => {
+  const b = h('button', { type: 'button', 'data-k': k, 'aria-pressed': 'false', style: '--c:' + a.c }, a.label);
+  b.addEventListener('click', () => renderArt(k));
+  return b;
+}));
+renderArt('auto-safe');
+
+/* ---------------------------------------------------------------- 3. one fix, step by step */
+// The review lane in apply_approved_cli() and GitSession; each `fail` is the reason remediate.py writes.
+const STEPS = [
+  { t: 'The plan lists it', d: 'remediate.py plan shows the fix in the review lane with its select_id, the exact change, the risk sentence the skill wrote, and fix_sha256, the hash of that exact change.',
+    show: 'e9f5803fa9  container-hardening:writable-rootfs  docker-compose.yaml:2\n  risk: the container fails if it writes outside its volumes …\n  fix_sha256 0dab6da9796c161fda61b90b5fcbbbade50d22b1a22cd78adf92294ac1f7f043' },
+  { t: 'A person approves it, by hash', d: 'The approval names the fix and the hash the person read. Nothing else in the review lane is applied.',
+    show: 'remediate.py apply-approved --company acme.yaml --offline \\\n  --approve e9f5803fa9=0dab6da9796c161fda61b90b5fcbbbade50d22b1a22cd78adf92294ac1f7f043 --yes' },
+  { t: 'The work tree is clean', d: 'Each fix\'s commit has to hold only the fix, so the tool refuses a repo with uncommitted changes to tracked files.',
+    fail: ['refused', 'the work tree has 1 uncommitted change(s) to tracked files; commit or stash them first, so a fix\'s commit holds only the fix'], br: 'Someone has uncommitted edits in the repo' },
+  { t: 'A fresh scan recomputes the fix', d: 'Right before writing, container-hardening scans the repo again and the tool recomputes the fix and its hash. It must be the one the person approved.',
+    fail: ['refused', 'the fix a fresh scan computes is not the one approved (the code changed): look at the plan again'], br: 'The code changed after the approval' },
+  { t: 'The line still matches', d: 'The edit is written only if the line on disk still hashes to what the scan saw, in a file inside the repo with no symlink on the way.',
+    fail: ['failed', 'the line no longer matches what the scan recorded; rescan first'], br: 'The line was edited a moment ago' },
+  { t: 'The edit, then a rescan', d: 'After writing, the skill scans again: the finding must be gone and nothing new may appear.',
+    fail: ['failed', 'rescan: the finding is still there after the change'], br: 'The rescan still finds it', after: 'The change is put back first, and the record lists what was restored.' },
+  { t: 'One commit, on its own branch', d: 'The first fix moves the work tree to sec/auto-remediate-<run-id>; each fix is one commit with only its files. Repo hooks never run, and nothing is pushed.',
+    show: '3e78f35  sec-lab reviewed fix: container-hardening:writable-rootfs — docker-compose.yaml:2 -> vampi-secure:   read_only: true' },
+  { t: 'The record and the PR description', d: 'Every attempt is written to the audit log, applied or not. The PR description lists the commits and, for review-lane fixes, what to check before merging.',
+    show: 'pipeline/state/acme/remediations/20261227-183651.jsonl\npipeline/state/acme/remediations/20261227-183651-VAmPI.pr.md' },
+];
+const SC = { applied: 'var(--good)', refused: 'var(--crit)', failed: 'var(--crit)', pending: 'var(--muted)' };
+const broken = new Set();
+let current = 0;
+function outcome() {
+  for (let i = 0; i < STEPS.length; i++) if (broken.has(i)) return { stop: i, state: STEPS[i].fail[0], reason: STEPS[i].fail[1] };
+  return { stop: null, state: 'applied', reason: 'local commit only; never pushed' };
+}
+function renderSteps() {
+  const o = outcome();
+  $$('#s-steps li').forEach((li, i) => {
+    const st = o.stop === null || i < o.stop ? 'ok' : i === o.stop ? o.state : 'not reached';
+    li.classList.toggle('dim', o.stop !== null && i > o.stop);
+    const b = li.querySelector('button');
+    b.setAttribute('aria-pressed', String(i === current));
+    const tag = b.querySelector('.st');
+    tag.textContent = st;
+    tag.style.setProperty('--sc', st === 'ok' ? 'var(--good)' : st === 'not reached' ? 'var(--muted)' : 'var(--crit)');
+  });
+  const s = STEPS[current];
+  const kids = [h('p', { class: 'lab' }, 'Step ' + (current + 1) + ' of ' + STEPS.length), h('h3', {}, s.t), h('p', {}, s.d)];
+  if (s.show) kids.push(h('div', { class: 'panel' }, h('pre', {}, s.show)));
+  if (s.fail) {
+    const i = h('input', { type: 'checkbox', id: 's-break' });
+    i.checked = broken.has(current);
+    i.addEventListener('change', () => { i.checked ? broken.add(current) : broken.delete(current); renderSteps(); });
+    kids.push(h('label', { class: 'ck', for: 's-break' }, i, h('span', {}, 'Break this step: ' + s.br.toLowerCase())));
+  }
+  const v = h('div', { class: 'verdict', style: '--sc:' + SC[o.state] },
+    h('b', {}, o.stop === null ? 'Outcome: applied' : 'Outcome: ' + o.state + ' at step ' + (o.stop + 1)),
+    o.stop === null ? 'One commit on the branch, recorded in the audit log, listed in the PR description.' : 'The audit log records the attempt with the reason ', o.stop === null ? null : h('q', {}, o.reason),
+    o.stop === null ? null : '. ' + (STEPS[o.stop].after ? STEPS[o.stop].after + ' ' : '') + 'Nothing is committed, and the next fix in the run still goes ahead.');
+  kids.push(v);
+  $('#s-out').replaceChildren(...kids);
+  $('#s-out').dataset.outcome = o.state; $('#s-out').dataset.stop = o.stop === null ? '' : String(o.stop + 1);
+}
+$('#s-steps').append(...STEPS.map((s, i) => {
+  const b = h('button', { type: 'button', 'aria-pressed': 'false' }, h('span', { class: 'n' }, String(i + 1)), h('span', {}, s.t), h('span', { class: 'st' }, ''));
+  b.addEventListener('click', () => { current = i; renderSteps(); });
+  return h('li', {}, b);
+}));
+renderSteps();
+
+/* ---------------------------------------------------------------- 4. gate simulator */
+/* LOGIC:BEGIN  mirrors pipeline/scripts/remediate.py: GATE_RULES, the malicious-package skip in gather_candidates()
+   and apply_patch() (containment isn't skipped), GitSession's refusal of a work tree with uncommitted changes to
+   tracked files, apply_patch()'s gate and verify checks, apply_approved_cli()'s hash binding, and containment.py's
+   refusal of a dispatcher handler. pipeline/tests/test_suite_page.py checks the constants against the code. */
+const GATE_RULES = ['prompt-injection-text', 'hidden-unicode', 'tool-poisoning', 'prompt-injection-in-repo'];
+const LANES = ['auto-safe', 'review', 'drafted-patch', 'containment'];
+const MALICIOUS_BLOCKS = ['auto-safe', 'review', 'drafted-patch'];
+const AI_TEXT_BLOCKS = ['drafted-patch'];
+// One lane's outcome: [state, reason]. state: applied, waiting (no yes yet), skipped, refused.
+function decide(lane, g, l) {
+  if (g.malicious && MALICIOUS_BLOCKS.includes(lane))
+    return ['refused', 'The repo has a malicious-package finding: incident first. Its machine and credentials may be compromised, and a package manager there runs install scripts.'];
+  if (g.aiText && AI_TEXT_BLOCKS.includes(lane))
+    return ['refused', 'Text aimed at an AI is in the repo (' + GATE_RULES.slice(0, 3).join(', ') + '). An agent that read it drafted this patch, so it isn\'t applied.'];
+  if (!l.yes) return ['waiting', { 'auto-safe': 'Waiting for the batch yes (apply --yes).', review: 'Waiting for a person to approve this fix by its hash.',
+    'drafted-patch': 'Waiting for a person\'s yes for this patch.', containment: 'Waiting for the incident commander to name this target.' }[lane]];
+  if (g.dirty) return ['refused', 'The work tree has uncommitted changes to tracked files. Commit or stash them first; nothing is mixed into someone\'s work.'];
+  if (lane === 'auto-safe' && l.stale) return ['skipped', 'The line changed since the scan, so its hash no longer matches. Skipped and logged; rescan to get a fresh fix.'];
+  if (lane === 'review' && l.stale) return ['refused', 'The approved hash is not the one a fresh scan computes. The fix changed after the person approved it, so the approval doesn\'t carry over.'];
+  if (lane === 'drafted-patch' && l.stale) return ['refused', 'mkpatch --verify didn\'t pass for these exact bytes. A patch is applied only with a passing verdict for the same patch.'];
+  if (lane === 'drafted-patch' && l.protected) return ['refused', 'The patch touches CI or hooks, which run with the repo\'s secrets on the next push. The person has to name each path (--allow-path).'];
+  if (lane === 'containment' && l.stale) return ['refused', 'One handler runs every tool, so a guard can\'t disable just this one. A person contains it another way.'];
+  return ['applied', { 'auto-safe': 'Applied: the skill\'s exact edit, recomputed from a fresh scan just before, on a line that still matched. One commit on sec/auto-remediate-<run>.',
+    review: 'Applied: the fix whose hash the person approved, then rescanned. If the target were still open, it would be put back.',
+    'drafted-patch': 'Applied after the rescan showed every target closed and nothing new; otherwise it is reversed.',
+    containment: 'Contained: the handler fails closed, committed on its own branch with a git revert rollback, and the result goes to ir.py update --from-containment.' }[lane]];
+}
+/* LOGIC:END */
+const LANE_UI = {
+  'auto-safe': { c: 'var(--good)', name: 'Auto-safe', cmd: 'apply --yes', what: 'The skill\'s exact change marked autonomy agent: a debug flag, a Compose line, hidden Unicode, a dependency pin.',
+    yes: 'The user said yes to the batch', stale: 'The line changed since the scan' },
+  review: { c: 'var(--warn)', name: 'Review', cmd: 'apply-approved --approve ID=SHA', what: 'An exact change a person approves one at a time, shown with the legitimate use it could break.',
+    yes: 'A person approved this fix', stale: 'The fix changed after the approval' },
+  'drafted-patch': { c: 'var(--blue)', name: 'Drafted patch', cmd: 'apply-patch --yes', what: 'A patch an agent drafted and the producing skill\'s mkpatch --verify checked in a temporary copy.',
+    yes: 'A person approved this patch', stale: 'Verification failed, or was for other bytes', protected: 'The patch touches CI or git hooks' },
+  containment: { c: 'var(--crit)', name: 'Containment', cmd: 'contain --yes', what: 'During an incident: a tool\'s handler made to fail closed, or an MCP server removed from a client config.',
+    yes: 'The incident commander named this target', stale: 'One handler runs every tool (a dispatcher)' },
+};
+const STATE_C = { applied: 'var(--good)', waiting: 'var(--muted)', skipped: 'var(--warn)', refused: 'var(--crit)' };
+const G = { malicious: false, aiText: false, dirty: false };
+const L = Object.fromEntries(LANES.map(x => [x, { yes: true, stale: false, protected: false }]));
+const ck = (id, label, note, checked, on) => {
+  const i = h('input', { type: 'checkbox', id });
+  i.checked = checked;
+  i.addEventListener('change', () => { on(i.checked); renderLanes(); });
+  return h('label', { class: 'ck', for: id }, i, h('span', {}, label, note ? h('small', {}, note) : null));
+};
+$('#g-flags').append(
+  ck('g-mal', 'A malicious package', 'cve-triage matched an OSV MAL- advisory', false, v => { G.malicious = v; }),
+  ck('g-ai', 'Text aimed at an AI', 'planted instructions, hidden Unicode or tool poisoning', false, v => { G.aiText = v; }));
+$('#g-tree').append(ck('g-dirty', 'Uncommitted changes to tracked files', null, false, v => { G.dirty = v; }));
+const laneEls = {};
+LANES.forEach(lane => {
+  const u = LANE_UI[lane];
+  const state = h('span', { class: 'state' }), why = h('p', { class: 'why' });
+  const asks = h('div', { class: 'ask' },
+    ck('l-' + lane + '-yes', u.yes, null, true, v => { L[lane].yes = v; }),
+    ck('l-' + lane + '-stale', u.stale, null, false, v => { L[lane].stale = v; }),
+    u.protected ? ck('l-' + lane + '-prot', u.protected, null, false, v => { L[lane].protected = v; }) : null);
+  const el = h('div', { class: 'lane', style: '--c:' + u.c, 'data-lane': lane },
+    h('div', { class: 'lh' }, h('span', { class: 'ln' }, u.name), h('span', { class: 'cmdn' }, u.cmd)), h('p', { class: 'what' }, u.what), asks, state, why);
+  laneEls[lane] = { el, state, why };
+  $('#g-lanes').append(el);
+});
+function renderLanes() {
+  LANES.forEach(lane => {
+    const [st, why] = decide(lane, G, L[lane]);
+    const x = laneEls[lane];
+    x.state.textContent = st; x.state.style.setProperty('--sc', STATE_C[st]); x.why.textContent = why;
+    x.el.dataset.state = st; x.el.classList.toggle('locked', st === 'refused' && (G.malicious || G.aiText));
+  });
+}
+renderLanes();
+
+/* ---------------------------------------------------------------- 6. get started */
+// Every command and flag below exists: pipeline/tests/test_suite_page.py runs each script's --help and checks.
+const START = [
+  ['Try it on the demo company', [
+    'python3 pipeline/scripts/make_demo.py  # the demo repos, in .cache/demo/',
+    'python3 pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml --offline --format md --out reports/demo-scan.md',
+    'python3 pipeline/scripts/remediate.py plan --company portfolio/example-company.yaml --offline --format md']],
+  ['On your own repos, lane by lane', [
+    'python3 pipeline/scripts/remediate.py apply --company portfolio/acme.yaml --offline --yes  # lane 1: the auto-safe batch',
+    'python3 pipeline/scripts/remediate.py apply-approved --company portfolio/acme.yaml --offline --approve ID=SHA --yes  # lane 2, from the plan',
+    'python3 pipeline/scripts/remediate.py apply-patch --company portfolio/acme.yaml --system ~/code/app --patch reports/fix.patch --plan reports/plan.json --offline --yes  # lane 3',
+    'python3 pipeline/scripts/remediate.py contain --company portfolio/acme.yaml --system ~/code/agent --handoff reports/incident-handoff.json --case ACME-002 --disable-tool run_diag  # lane 4: the plan; add --yes on the IC\'s word']],
+];
+function cmdLine(text) {
+  const b = h('button', { class: 'btn', type: 'button', 'data-label': 'Copy' }, 'Copy');
+  const [cmd, note] = text.split('  # ');
+  b.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(cmd); }
+    catch (_) { const ta = h('textarea'); ta.value = cmd; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy'; }, 1400);
+  });
+  return h('div', { class: 'cmd' }, h('span', { class: 'c' }, h('span', { class: 'p' }, '$'), cmd, note ? h('span', { class: 'cm' }, '  # ' + note) : null), b);
+}
+START.forEach(([title, cmds]) => $('#t-cmds').append(h('p', { class: 'cmd-h' }, title), h('div', { class: 'cmds' }, ...cmds.map(cmdLine))));
+
+/* ---------------------------------------------------------------- chrome and self-check */
+function initChrome() {
+  const bar = $('#progress'), links = $$('#top-nav a'), secs = $$('[data-sec]');
+  const onScroll = () => { const d = document.documentElement; bar.style.transform = 'scaleX(' + Math.min(1, d.scrollTop / Math.max(1, d.scrollHeight - d.clientHeight)) + ')'; };
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  const nav = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) links.forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#' + e.target.id));
+  }), { rootMargin: '-45% 0px -50% 0px' });
+  secs.forEach(x => nav.observe(x));
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }),
+    { threshold: .06, rootMargin: '0px 0px -6% 0px' });
+  $$('.reveal').forEach(n => io.observe(n));
+}
+function selfCheck() {
+  const all = { yes: true, stale: false, protected: false };
+  const run = g => LANES.map(l => decide(l, { malicious: false, aiText: false, dirty: false, ...g }, all)[0]).join(',');
+  console.assert(run({ malicious: true }) === 'refused,refused,refused,applied', 'malicious: ' + run({ malicious: true }));
+  console.assert(run({ aiText: true }) === 'applied,applied,refused,applied', 'ai text: ' + run({ aiText: true }));
+  console.assert(STEPS.filter(s => s.fail).length === 4 && Object.keys(ART).length === 4, 'steps and lanes');
+  document.documentElement.dataset.selfcheck = 'done';
+}
+initChrome(); selfCheck();
+})();
+</script>
+</body>
+</html>

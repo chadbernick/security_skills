@@ -15,7 +15,16 @@ import remediate  # noqa: E402
 
 TEXT = PAGE.read_text()
 SCRIPT = TEXT[TEXT.rindex("<script>"):]
-STRINGS = [m.group(1).replace("\\'", "'") for m in re.finditer(r"'((?:[^'\\\n]|\\.)*)'", SCRIPT)]
+AR_PAGE = ROOT / "skills" / "auto-remediate" / "explainer" / "index.html"
+AR_TEXT = AR_PAGE.read_text()
+AR_SCRIPT = AR_TEXT[AR_TEXT.rindex("<script>"):]
+
+
+def strings(script):
+    return [m.group(1).replace("\\'", "'") for m in re.finditer(r"'((?:[^'\\\n]|\\.)*)'", script)]
+
+
+STRINGS = strings(SCRIPT) + strings(AR_SCRIPT)
 
 
 def js_list(name):
@@ -47,6 +56,36 @@ class GateSimulator(unittest.TestCase):
         # text aimed at an AI blocks only what a model drafted
         self.assertEqual(js_list("AI_TEXT_BLOCKS"), ["drafted-patch"])
         self.assertIn("Not blocked by text aimed at an AI", remediate.apply_approved_cli.__doc__)
+
+
+class AutoRemediateExplainer(unittest.TestCase):
+    def logic(self, script):
+        return script[script.index("/* LOGIC:BEGIN"):script.index("/* LOGIC:END */")]
+
+    def test_gate_logic_is_the_guides(self):
+        self.assertEqual(self.logic(AR_SCRIPT), self.logic(SCRIPT))
+
+    def test_page_safety(self):
+        self.assertIn("Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'", AR_TEXT)
+        self.assertIn('<meta name="referrer" content="no-referrer">', AR_TEXT)
+        for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+            self.assertNotIn(bad, AR_SCRIPT, bad)
+        self.assertNotRegex(AR_TEXT, r"<(script|link|img|iframe)[^>]+(src|href)=\"https?:")
+
+    def test_quoted_reasons_are_the_tools(self):
+        """The stepper quotes remediate.py's audit-log reasons; each must appear in the code."""
+        code = (ROOT / "pipeline" / "scripts" / "remediate.py").read_text()
+        code = re.sub(r'"\s*\n\s*"', "", code)  # join implicitly concatenated string literals
+        for reason in re.findall(r"fail: \['\w+', '((?:[^'\\]|\\.)*)'\]", AR_SCRIPT):
+            reason = reason.replace("\\'", "'")
+            core = re.sub(r"\b1 uncommitted", "{len(dirty)} uncommitted", reason)
+            want = core.split(": ", 1)[-1] if core.startswith("rescan: ") else core
+            self.assertTrue(want in code, f"the page quotes a reason remediate.py doesn't write: {reason}")
+
+    def test_links_resolve(self):
+        for href in re.findall(r'href="(\.\./[^"#]+)"', AR_TEXT):
+            self.assertTrue((AR_PAGE.parent / href).resolve().exists(), href)
+        self.assertTrue((AR_PAGE.parent / "auto-remediate-hero.svg").is_file())
 
 
 class Commands(unittest.TestCase):
@@ -141,7 +180,7 @@ class SiteBuild(unittest.TestCase):
             out = Path(d) / "site"
             self.assertEqual(bs.build(out), [])
             skills = bs.explainers()
-            self.assertEqual(len(skills), 6)
+            self.assertEqual(len(skills), 7)
             home = (out / "index.html").read_text()
             for sk in skills:
                 self.assertIn(f'href="{sk}/"', home)

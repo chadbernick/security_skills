@@ -66,7 +66,7 @@ h3{font-size:clamp(24px,2.3vw,32px);line-height:1.27;letter-spacing:-.018em;font
 .q span{color:var(--ink-2);font-size:calc(var(--fs) * 0.8235)}
 .q a{font-size:calc(var(--fs) * 0.8235)}
 .deep{margin-top:40px}
-.deep .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.deep .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .deep a{display:block;text-decoration:none;background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:14px 18px;color:var(--ink)}
 .deep a:hover{border-color:var(--blue)}
 .deep a b{display:block;font-size:calc(var(--fs) * 0.9)}
@@ -198,6 +198,7 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
         <a href="../skills/container-hardening/explainer/index.html"><b>container-hardening</b><span>the one setting that turns code execution into an escape</span></a>
         <a href="../skills/pq-migrate/explainer/index.html"><b>pq-migrate</b><span>what harvest-now-decrypt-later exposes today</span></a>
         <a href="../skills/incident-response/explainer/index.html"><b>incident-response</b><span>a checklist and a scribe until the MSP takes over</span></a>
+        <a href="../skills/auto-remediate/explainer/index.html"><b>auto-remediate</b><span>applies what the skills computed, and nothing it wrote itself</span></a>
       </div>
     </div>
   </div>
@@ -352,7 +353,7 @@ const ROUTES = [
     net: ['none', 'None. It reads only the files you name, and it never runs a cloud CLI or a command against your systems: it prints them for a person.'],
     get: ['The first-hour card, then the case file and timeline', 'A DO NOW / HOLD FOR MSP plan where every change waits for the IC\'s recorded approval', 'A sweep of exported logs, sitreps, and the MSP handoff package with evidence hashes'],
     hand: 'Sitreps to leadership; the handoff package to your MSP or IR firm. Run the hardening skill for the hit app in incident mode alongside.' },
-  { id: 'fleet', label: 'Rolling out across many repos', sub: 'A whole company, or a portfolio', more: ['https://github.com/chadbernick/security_skills/blob/main/skills/auto-remediate/README.md', 'The auto-remediate README'], skill: 'pipeline + auto-remediate', slash: '/auto-remediate',
+  { id: 'fleet', label: 'Rolling out across many repos', sub: 'A whole company, or a portfolio', more: ['../skills/auto-remediate/explainer/index.html', 'The auto-remediate explainer'], skill: 'pipeline + auto-remediate', slash: '/auto-remediate',
     who: 'For engineering leads and platform teams clearing the mechanical fixes.',
     cmds: ['python3 pipeline/scripts/pipeline.py scan --company portfolio/acme.yaml --format md --out reports/acme-scan.md',
            'python3 pipeline/scripts/remediate.py plan --company portfolio/acme.yaml --offline',
@@ -541,7 +542,7 @@ function decide(lane, g, l) {
   if (lane === 'drafted-patch' && l.stale) return ['refused', 'mkpatch --verify didn\'t pass for these exact bytes. A patch is applied only with a passing verdict for the same patch.'];
   if (lane === 'drafted-patch' && l.protected) return ['refused', 'The patch touches CI or hooks, which run with the repo\'s secrets on the next push. The person has to name each path (--allow-path).'];
   if (lane === 'containment' && l.stale) return ['refused', 'One handler runs every tool, so a guard can\'t disable just this one. A person contains it another way.'];
-  return ['applied', { 'auto-safe': 'Applied: the skill\'s exact edit, rechecked by a rescan. One commit on sec/auto-remediate-<run>.',
+  return ['applied', { 'auto-safe': 'Applied: the skill\'s exact edit, recomputed from a fresh scan just before, on a line that still matched. One commit on sec/auto-remediate-<run>.',
     review: 'Applied: the fix whose hash the person approved, then rescanned. If the target were still open, it would be put back.',
     'drafted-patch': 'Applied after the rescan showed every target closed and nothing new; otherwise it is reversed.',
     containment: 'Contained: the handler fails closed, committed on its own branch with a git revert rollback, and the result goes to ir.py update --from-containment.' }[lane]];

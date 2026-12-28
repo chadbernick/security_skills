@@ -2,6 +2,8 @@
 
 An agent skill that applies the security fixes the other skills hand off, and nothing it computes itself. Each of its four lanes has its own rule for who says yes. It is the only part of the suite that writes to a scanned repo, and it does that on a local branch: one commit per fix, an audit log and a PR description. It never pushes.
 
+**[Open the interactive explainer](https://chadbernick.github.io/security_skills/auto-remediate/)**: what it did on four public vulnerable repos, one fix followed step by step, and the approval lanes. From a clone it's `explainer/index.html`.
+
 Standard-library Python 3.11+. It runs [`pipeline/scripts/remediate.py`](../../pipeline/scripts/remediate.py), which loads the scanning skills from this repo, so use it from a clone of the whole repo.
 
 ![auto-remediate: remediation plans, verified patches and incident handoffs in; four lanes, each with its own approval rule; a local branch, an audit log and a PR description out](images/01_auto_remediate_hero.svg)
@@ -21,7 +23,7 @@ Standard-library Python 3.11+. It runs [`pipeline/scripts/remediate.py`](../../p
 - **The gates.** A malicious-package finding blocks every lane except containment in that repo. Text aimed at an AI in the repo (planted instructions, hidden Unicode, tool poisoning) blocks drafted patches. Exact fixes still run, because no model wrote them.
 - **The work tree.** It refuses a repo with uncommitted changes to tracked files, never lets the repo's git hooks run, and runs package managers with install scripts and plugins off and without a shell.
 - **Protected paths.** A patch that touches CI workflows, hooks or suppression files is refused unless the person names those paths.
-- **After the write.** It rescans. A patch whose targets are still open, or that opens something new, is reversed. A step that fails has its files put back.
+- **After the write.** A fix a person approved and a drafted patch are rescanned: if a target is still open or something new appears, the change is put back. A step that fails (an edit, then a failed lockfile refresh) has its files put back too.
 
 The full model is in [cookbook/safety-model.md](cookbook/safety-model.md). [cookbook/manual-handoff.md](cookbook/manual-handoff.md) covers what goes to a person instead.
 

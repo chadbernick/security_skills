@@ -171,7 +171,9 @@ def hero() -> str:
 def main(argv):
     root = Path(argv[1]) if len(argv) > 1 else Path(__file__).resolve().parent.parent.parent
     targets = {root / "docs" / "images" / "suite.svg": suite(),
-               root / "skills" / "auto-remediate" / "images" / "01_auto_remediate_hero.svg": hero()}
+               root / "skills" / "auto-remediate" / "images" / "01_auto_remediate_hero.svg": hero(),
+               # the explainer loads images only from its own folder (img-src 'self' on the site)
+               root / "skills" / "auto-remediate" / "explainer" / "auto-remediate-hero.svg": hero()}
     for p, text in targets.items():
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text)

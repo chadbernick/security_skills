@@ -18,7 +18,7 @@ The skills were built for a holding company rolling security practice out to its
 - **How do the skills connect?** Click any skill to see what it reads and what it hands on.
 - **Who has to say yes?** Toggle a malicious package or planted AI instructions and watch auto-remediate's four approval lanes lock.
 
-Each skill also has its own interactive explainer on the same site: [cve-triage](https://chadbernick.github.io/security_skills/cve-triage/), [web-app-hardening](https://chadbernick.github.io/security_skills/web-app-hardening/), [llm-app-hardening](https://chadbernick.github.io/security_skills/llm-app-hardening/), [container-hardening](https://chadbernick.github.io/security_skills/container-hardening/), [pq-migrate](https://chadbernick.github.io/security_skills/pq-migrate/) and [incident-response](https://chadbernick.github.io/security_skills/incident-response/). Every page is a single file that loads nothing from anywhere else and makes no network requests, so the same pages work offline from a clone: `docs/index.html` and `skills/<skill>/explainer/index.html`.
+Each skill also has its own interactive explainer on the same site: [cve-triage](https://chadbernick.github.io/security_skills/cve-triage/), [web-app-hardening](https://chadbernick.github.io/security_skills/web-app-hardening/), [llm-app-hardening](https://chadbernick.github.io/security_skills/llm-app-hardening/), [container-hardening](https://chadbernick.github.io/security_skills/container-hardening/), [pq-migrate](https://chadbernick.github.io/security_skills/pq-migrate/), [incident-response](https://chadbernick.github.io/security_skills/incident-response/) and [auto-remediate](https://chadbernick.github.io/security_skills/auto-remediate/). Every page is a single file that loads nothing from anywhere else and makes no network requests, so the same pages work offline from a clone: `docs/index.html` and `skills/<skill>/explainer/index.html`.
 
 ---
 
@@ -165,7 +165,7 @@ python3 -m unittest discover -s skills/llm-app-hardening/tests   # 203 tests
 python3 -m unittest discover -s skills/container-hardening/tests # 93 tests
 python3 -m unittest discover -s skills/pq-migrate/tests          # 118 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 128 tests
-python3 -m unittest discover -s pipeline/tests                   # 133 tests
+python3 -m unittest discover -s pipeline/tests                   # 137 tests
 python3 -m unittest discover -s factory/tests                    # 40 tests
 ```
 
