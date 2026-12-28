@@ -1,0 +1,129 @@
+# Day-0 incident response profile.
+#
+# Fill this in during onboarding, before anything goes wrong, and review it every quarter. At 2 a.m. the slowest
+# part of a response is finding phone numbers and working out who may approve what. ir.py reads this file and
+# prints these values into `ir.py first-hour`, the plan and HANDOFF.md, so responders see real numbers instead of
+# "call your insurer".
+#
+# Where ir.py looks: --profile PATH, then the IR_PROFILE environment variable, then ./ir-profile.toml.
+# Check it with:  python3 SKILL_DIR/scripts/ir.py profile check --profile ir-profile.toml
+#
+# Keep a printed copy with the IC and backup IC. The file holds phone numbers and account ids, not secrets:
+# never put passwords, API tokens or keys in it.
+
+[company]
+name = ""                  # e.g. "Acme Widgets Inc."
+timezone = ""              # e.g. "America/Chicago". The case timeline is always UTC.
+last_reviewed = ""         # e.g. "2027-01-15"
+
+# ---------------------------------------------------------------- people
+# Each person: name, phone (24/7 reachable), email (a personal or out-of-band address is fine).
+
+[contacts.incident_commander]
+name = ""
+phone = ""
+email = ""
+
+[contacts.ic_backup]
+name = ""
+phone = ""
+email = ""
+
+[contacts.exec_sponsor]       # approves business-impacting containment and spend
+name = ""
+phone = ""
+email = ""
+
+[contacts.holdco_escalation]  # the holding company / sponsor security contact to page
+name = ""
+phone = ""
+email = ""
+page_when_severity = ["P1"]                       # page immediately at these severities
+page_when_types = ["ransomware", "bec", "insider", "data-exfil", "artex"]   # ...or for these incident types
+notes = ""                                         # e.g. "Text first, then call. Weekend: same number."
+
+# ---------------------------------------------------------------- outside help
+
+[contacts.msp]                # managed security provider / MDR
+name = ""
+hotline = ""                  # 24/7 incident line, not the sales number
+email = ""
+client_id = ""                # what they ask for first
+contract_id = ""
+portal = ""
+sla = ""                      # e.g. "15-minute callback, P1 responder on bridge within 1 hour"
+
+[contacts.ir_retainer]        # IR / forensics firm, if different from the MSP
+name = ""
+hotline = ""
+email = ""
+retainer_id = ""
+
+[contacts.insurer]
+carrier = ""
+breach_hotline = ""
+policy_number = ""
+notice_window = ""            # e.g. "72 hours from discovery" [VERIFY against the policy]
+panel_required = true         # must you use the insurer's approved IR firm and counsel?
+panel_firms = []
+
+[contacts.breach_counsel]
+firm = ""
+name = ""
+phone = ""
+email = ""
+
+[contacts.bank_fraud]         # for BEC / wire fraud: the sending bank's fraud desk (required: every company pays vendors)
+bank = ""
+fraud_desk_phone = ""
+relationship_manager = ""
+notes = ""                    # account numbers stay out of this file
+
+[contacts.law_enforcement]
+fbi_field_office = ""         # e.g. "FBI Chicago, (312) ..."; online: ic3.gov
+notes = ""
+
+# ---------------------------------------------------------------- out-of-band communications
+# Assume the attacker can read corporate email, chat and tickets if identity or Microsoft 365 / Workspace is in
+# scope. Set these up in advance and test them.
+
+[oob]
+bridge = ""                   # phone bridge number and PIN
+chat = ""                     # e.g. "Signal group 'Acme IR'", "WhatsApp group", a separate Slack workspace
+notes = ""
+
+# ---------------------------------------------------------------- environments
+# Account ids, tenant ids and evidence locations. ir.py fills these into plan commands where the placeholder
+# matches (shown on the right).
+
+[aws]
+account_ids = []              # accounts in scope for IR; with exactly one, it fills <ACCOUNT>
+management_account = ""
+evidence_bucket = ""          # <IR_EVIDENCE_BUCKET>; Object Lock on, in a separate security account
+cloudtrail_bucket = ""        # <TRAIL_BUCKET>
+ir_role = ""                  # <IR_ROLE>, e.g. "IR-Containment"
+cli_profile = ""              # <IR_PROFILE>
+security_ir_subscribed = false   # AWS Security Incident Response
+
+[azure]
+tenant_id = ""                # <TENANT_ID>
+tenant_domain = ""            # <TENANT_DOMAIN>, e.g. "acme.onmicrosoft.com" (Exchange Online)
+subscription_ids = []
+log_analytics_workspace = ""  # where Entra and M365 logs go
+evidence_storage_account = ""
+entra_license = ""            # "Free", "P1" or "P2": sign-in logs keep 7 days on Free, 30 on P1/P2
+
+[gcp]
+org_id = ""                   # <ORG_ID>
+project_id = ""               # <PROJECT>: the main project in scope (leave empty if several)
+evidence_bucket = ""          # <GCP_EVIDENCE_BUCKET>
+workspace_customer_id = ""
+
+[okta]
+org_url = ""                  # <OKTA_ORG>, e.g. "acme.okta.com"
+
+[github]
+org = ""                      # <GH_ORG>
+
+[evidence]
+local_dir = ""                # <EVIDENCE_DIR>: where responders save exports (an encrypted share or external disk)

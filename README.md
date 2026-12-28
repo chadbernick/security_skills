@@ -7,7 +7,18 @@
 
 The skills were built for a holding company rolling security practice out to its portfolio companies, where the people doing the work are often engineering managers and IT generalists rather than a security team. They share the same rules: **read-only by default, standard-library Python only, every risky step tied to a named human decision, and nothing sent anywhere you weren't told about first.**
 
-**New here?** Open [`docs/index.html`](docs/index.html) in a browser from your clone. In five minutes it answers whether this is safe to run, which skill to start with for your situation (with the exact command, what leaves your machine and what you get), how the skills pass files to each other, and who has to say yes before anything changes. It's one offline page with no requests.
+## Start here: the suite guide
+
+<a href="docs/index.html"><img src="docs/images/guide-banner.png" alt="The suite guide's router: pick your situation, such as launching an AI agent or MCP server, and get the skill to run, its slash command, the shell commands, what leaves your machine, what you get, and who to hand it to"></a>
+
+**[Open the suite guide (`docs/index.html`)](docs/index.html)**: one interactive page that answers, in about five minutes, the questions people ask first:
+
+- **Is it safe to run?** What the skills never do, what they install (nothing), and what leaves your machine.
+- **Which one do I run first?** Pick your situation (a weekly CVE review, shipping a web app, launching an AI agent, auditing Docker or Kubernetes, post-quantum readiness, an attack in progress, a rollout across many repos) and get the exact command, its network footprint, and what you'll hand your team or your MSP.
+- **How do the skills connect?** Click any skill to see what it reads and what it hands on.
+- **Who has to say yes?** Toggle a malicious package or planted AI instructions and watch auto-remediate's four approval lanes lock.
+
+The page is a single file with no scripts or styles from anywhere else, and it makes no network requests. GitHub shows HTML files as source, so open it from your clone: `open docs/index.html` on macOS, `xdg-open docs/index.html` on Linux, or double-click it.
 
 ---
 

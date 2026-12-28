@@ -8,6 +8,9 @@ drill-practice/
 # Company profiles and decision logs belong in the company's own records
 cve-profile.toml
 ir-profile.toml
+# ...but the skills' own templates ship with them
+!skills/cve-triage/templates/cve-profile.toml
+!skills/incident-response/templates/ir-profile.toml
 cve-decisions.jsonl
 
 # Local caches and env
