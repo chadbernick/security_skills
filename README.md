@@ -7,6 +7,8 @@
 
 The skills were built for a holding company rolling security practice out to its portfolio companies, where the people doing the work are often engineering managers and IT generalists rather than a security team. They share the same rules: **read-only by default, standard-library Python only, every risky step tied to a named human decision, and nothing sent anywhere you weren't told about first.**
 
+**New here?** Open [`docs/index.html`](docs/index.html) in a browser from your clone. In five minutes it answers whether this is safe to run, which skill to start with for your situation (with the exact command, what leaves your machine and what you get), how the skills pass files to each other, and who has to say yes before anything changes. It's one offline page with no requests.
+
 ---
 
 ## The skills
@@ -129,6 +131,7 @@ security_skills/
 ├── portfolio/example-company.yaml # the company config template, pointed at the generated demo repos
 ├── docs/
 │   ├── REMEDIATION-HANDOFF.md    # the contract between the scanning skills and auto-remediate
+│   ├── index.html                # the suite guide: where to start, interactive
 │   ├── FACTORY.md                # the factory's design
 │   └── images/                   # the suite diagram and the script that draws it
 ├── factory/                      # workflows as code-sequenced phases (see its README)
@@ -149,7 +152,7 @@ python3 -m unittest discover -s skills/llm-app-hardening/tests   # 203 tests
 python3 -m unittest discover -s skills/container-hardening/tests # 93 tests
 python3 -m unittest discover -s skills/pq-migrate/tests          # 118 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 128 tests
-python3 -m unittest discover -s pipeline/tests                   # 121 tests
+python3 -m unittest discover -s pipeline/tests                   # 131 tests
 python3 -m unittest discover -s factory/tests                    # 40 tests
 ```
 

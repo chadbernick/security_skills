@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Security Skills: where to start</title>
+<script>document.documentElement.classList.add('js')</script>
+<style>
+:root{
+  color-scheme:dark;
+  --plane:#0d0d0d; --surface:#1a1a19; --surface-2:#232321; --line:#2c2c2a; --axis:#383835;
+  --ink:#f0efec; --ink-2:#c3c2b7; --muted:#898781; --gray:#52514e;
+  --blue:#3987e5; --blue-500:#256abf; --blue-600:#184f95;
+  --good:#0ca30c; --warn:#fab219; --serious:#ec835a; --crit:#d03b3b; --violet:#a78bfa;
+  --ring:rgba(255,255,255,.10);
+  --sans:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --fs:clamp(17px,1.35vw,21px);
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:96px}
+body{margin:0;background:var(--plane);color:var(--ink);font:var(--fs)/1.65 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--blue)}
+code,pre{font-family:var(--mono)}
+code{font-size:.88em;background:var(--surface-2);border:1px solid var(--ring);border-radius:6px;padding:2px 8px;color:var(--ink);white-space:nowrap}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:var(--sans)}
+.wrap{max-width:1400px;margin:0 auto;padding:0 28px}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+
+/* page chrome */
+.progress{position:fixed;inset:0 0 auto 0;height:3px;background:var(--blue);transform:scaleX(0);transform-origin:left;z-index:41}
+.top{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:40;display:flex;gap:4px;padding:5px;max-width:calc(100vw - 20px);overflow-x:auto;background:rgba(26,26,25,.86);backdrop-filter:blur(10px);border:1px solid var(--ring);border-radius:999px}
+.top a{font:600 calc(var(--fs) * 0.7647)/1 var(--sans);color:var(--ink-2);text-decoration:none;padding:.75em 1.05em;border-radius:999px;white-space:nowrap}
+.top a.on{background:var(--blue-500);color:#fff}
+.js .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.js .reveal.in{opacity:1;transform:none}
+
+/* structure */
+.hero{padding:120px 0 84px}
+.kicker{font:650 calc(var(--fs) * 0.7647)/1.54 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--blue);margin:0 0 20px}
+h1{font-size:clamp(38px,5vw,68px);line-height:1.16;letter-spacing:-.03em;font-weight:680;margin:0 0 24px;max-width:1300px}
+h2{font-size:clamp(34px,4.2vw,58px);line-height:1.17;letter-spacing:-.028em;font-weight:680;margin:0 0 24px;max-width:1300px}
+h3{font-size:clamp(24px,2.3vw,32px);line-height:1.27;letter-spacing:-.018em;font-weight:660;margin:8px 0 14px}
+.lead{font-size:calc(var(--fs) * 1.12);line-height:1.8;color:var(--ink-2);max-width:1180px;margin:0}
+.lead b{color:var(--ink)}
+.sec{padding:112px 0 100px;border-top:1px solid var(--line)}
+.fig{margin:32px 0 0;background:var(--surface);border:1px solid var(--ring);border-radius:18px;padding:28px}
+.fig figcaption,.cap{margin-top:18px;font-size:calc(var(--fs) * 0.7843);color:var(--muted);max-width:1160px}
+.scroller{overflow-x:auto}
+.scroller>svg{min-width:960px}
+
+/* cards */
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:30px}
+.card{background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:18px 20px;font-size:calc(var(--fs) * 0.8235);color:var(--ink-2);line-height:1.55}
+.card b.t{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.9);margin:0 0 8px}
+.card p{margin:0}
+.card .n{font:650 calc(var(--fs) * 0.7059)/1 var(--mono);color:var(--muted);display:block;margin-bottom:10px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:30px}
+.q{background:var(--plane);border:1px solid var(--line);border-left:6px solid var(--c,var(--blue));border-radius:12px;padding:18px 20px}
+.q b{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.95);margin-bottom:6px}
+.q span{color:var(--ink-2);font-size:calc(var(--fs) * 0.8235)}
+.q a{font-size:calc(var(--fs) * 0.8235)}
+
+/* buttons */
+.seg{display:flex;flex-wrap:wrap;gap:8px}
+.seg button,.btn{font:600 calc(var(--fs) * 0.8235)/1.2 var(--sans);color:var(--ink-2);background:var(--surface-2);border:1px solid var(--ring);border-radius:10px;padding:12px 16px;cursor:pointer;text-align:left}
+.seg button:hover,.btn:hover{border-color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--blue-500);border-color:var(--blue-500);color:#fff}
+.btn{color:var(--ink);text-decoration:none;display:inline-block}
+.btn.sm{font-size:calc(var(--fs) * 0.6667);padding:8px 12px;flex:none}
+.lab{font:650 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 12px}
+
+/* router */
+.router{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.4fr);gap:28px;align-items:start;margin-top:30px}
+.router .seg{flex-direction:column}
+.router .seg button{width:100%;display:flex;flex-direction:column;gap:4px}
+.router .seg button small{font-weight:500;color:inherit;opacity:.8;font-size:calc(var(--fs) * 0.7059)}
+.answer{background:var(--surface);border:1px solid var(--ring);border-radius:18px;padding:26px 28px;position:sticky;top:88px}
+.answer h3{margin:0 0 4px}
+.answer .who{color:var(--ink-2);margin:0 0 18px;font-size:calc(var(--fs) * 0.8824)}
+.row{display:grid;grid-template-columns:140px minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid var(--line);font-size:calc(var(--fs) * 0.8235);color:var(--ink-2)}
+.row>b{font:650 calc(var(--fs) * 0.6667)/1.6 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:650}
+.row ul{margin:0;padding-left:18px}
+.row li{margin:3px 0}
+.net{display:inline-flex;align-items:center;gap:8px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;background:var(--c);flex:none}
+
+/* commands */
+.cmds{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.row>div,.row>ul{min-width:0}
+.cmd{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--plane);border:1px solid var(--ring);border-radius:12px;padding:10px 12px 10px 16px;font:calc(var(--fs) * 0.78)/1.45 var(--mono);color:var(--ink)}
+.cmd span.c{overflow-x:auto;white-space:nowrap;min-width:0}
+.cmd .p{color:var(--blue);margin-right:10px}
+.cmd .cm{color:var(--muted)}
+
+/* flow map */
+.mapgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.map-scroll{overflow-x:auto}
+.map-scroll>svg{min-width:860px}
+.node{cursor:pointer}
+.node rect{fill:var(--surface-2);stroke:var(--axis);stroke-width:1.6;transition:stroke .2s,fill .2s,opacity .2s}
+.node.k-scan rect{stroke:rgba(57,135,229,.7)}
+.node.k-con rect{stroke:rgba(12,163,12,.7)}
+.node.k-con.ho rect{stroke:rgba(208,59,59,.75)}
+.node.k-act rect{stroke:rgba(167,139,250,.7)}
+.node text{fill:var(--ink);font-size:19px;font-weight:650;pointer-events:none}
+.node text.s{fill:var(--muted);font-size:14.5px;font-weight:500}
+.node.mono text.t{font-family:var(--mono);font-size:17px}
+.node.on rect{fill:color-mix(in srgb,var(--blue) 22%,var(--surface-2));stroke:var(--blue);stroke-width:2.6}
+.node.rel rect{stroke:var(--ink-2);stroke-width:2}
+.map.focus .node:not(.on):not(.rel){opacity:.32}
+.edge{fill:none;stroke:var(--axis);stroke-width:1.6;transition:stroke .2s,opacity .2s}
+.edge.j{stroke-dasharray:5 6}
+.map.focus .edge{opacity:.12}
+.map.focus .edge.in,.map.focus .edge.out{opacity:1;stroke-width:2.6}
+.edge.in{stroke:var(--warn)}.edge.out{stroke:var(--good)}
+.detail{background:var(--surface-2);border:1px solid var(--ring);border-radius:14px;padding:22px 26px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr);gap:8px 28px}
+.detail .hd{grid-column:1/-1}
+.detail h3{margin:0 0 6px}
+.detail p{color:var(--ink-2);font-size:calc(var(--fs) * 0.8235);margin:0 0 14px}
+.detail h4{font:650 calc(var(--fs) * 0.6667)/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;margin:18px 0 8px}
+.detail h4.in{color:var(--warn)}.detail h4.out{color:var(--good)}.detail h4.runs{color:var(--violet)}
+.detail ul{margin:0;padding-left:18px;font-size:calc(var(--fs) * 0.8)}
+.detail li{margin:5px 0;color:var(--ink-2)}
+.detail li code{white-space:normal}
+.legend{display:flex;gap:20px;flex-wrap:wrap;margin-top:14px;font-size:calc(var(--fs) * 0.7059);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.legend i{display:inline-block;width:26px;height:0;border-top:3px solid var(--c)}
+.legend i.d{border-top-style:dashed}
+
+/* gate simulator */
+.gsim{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.6fr);gap:28px;align-items:start;margin-top:30px}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:10px 18px 14px;margin:0 0 16px;min-width:0}
+legend{font:650 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--blue);padding:0 8px}
+.ck{display:flex;gap:12px;align-items:flex-start;font-size:calc(var(--fs) * 0.8);color:var(--ink-2);margin:10px 0;cursor:pointer;line-height:1.45}
+.ck small{display:block;color:var(--muted);font-size:calc(var(--fs) * 0.7)}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue-500);flex:none;margin:1px 0 0}
+fieldset.flags legend{color:var(--crit)}
+.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.lane{background:var(--plane);border:1px solid var(--ring);border-top:5px solid var(--c);border-radius:14px;padding:16px 18px;transition:border-color .2s,background .2s}
+.lane .lh{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.lane .ln{font:700 calc(var(--fs) * 0.9)/1.2 var(--sans);color:var(--ink)}
+.lane .cmdn{font:600 calc(var(--fs) * 0.6667)/1.3 var(--mono);color:var(--muted)}
+.lane .what{font-size:calc(var(--fs) * 0.7451);color:var(--ink-2);margin:8px 0 10px;min-height:2.9em}
+.lane .ask{display:flex;flex-direction:column;gap:2px;margin:0 0 10px}
+.state{display:inline-flex;align-items:center;gap:8px;font:700 calc(var(--fs) * 0.7059)/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:8px 12px;border-radius:999px;background:color-mix(in srgb,var(--sc) 18%,transparent);color:var(--sc);border:1px solid color-mix(in srgb,var(--sc) 60%,transparent)}
+.why{font-size:calc(var(--fs) * 0.7451);color:var(--ink);margin:10px 0 0;min-height:3em}
+.lane.locked{background:color-mix(in srgb,var(--crit) 7%,var(--plane))}
+
+/* footer */
+footer{border-top:1px solid var(--line);padding:48px 0 80px;font-size:calc(var(--fs) * 0.7647);color:var(--muted)}
+footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 26px}
+
+@media (max-width:1100px){.detail{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.router,.mapgrid,.gsim{grid-template-columns:minmax(0,1fr)}.answer{position:static}.detail{min-height:0}}
+@media (max-width:700px){.wrap{padding:0 18px}.cards,.three,.lanes{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr);gap:4px}.hero{padding-top:100px}.fig{padding:18px}}
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+<nav class="top" id="top-nav" aria-label="Sections">
+  <a href="#safe" class="on">Is it safe?</a>
+  <a href="#route">Where to start</a>
+  <a href="#map">How it connects</a>
+  <a href="#yes">Who says yes</a>
+  <a href="#try">Try it</a>
+</nav>
+
+<!-- 1. THE PITCH AND THE RULES -->
+<header class="hero" id="safe" data-sec>
+  <div class="wrap">
+    <p class="kicker">Security skills · where to start</p>
+    <h1>Seven security skills for teams without a security team.</h1>
+    <p class="lead">Each skill runs in your coding assistant (Claude Code, Kiro, Codex, Pi) or as a plain Python command. They find what an attacker would hit first in your dependencies, web code, AI agents, containers and cryptography, and they help you run an incident until your MSP takes over. <b>They read and report.</b> One of them, auto-remediate, applies fixes, and only the ones a person approved.</p>
+    <div class="cards reveal" id="rules"></div>
+    <p class="cap">That's the answer to "is this safe to run?" The full list is under Shared rules in the <a href="https://github.com/chadbernick/security_skills/blob/main/README.md" rel="noopener noreferrer">README</a>.</p>
+    <div class="three reveal">
+      <div class="q" style="--c:var(--blue)"><b>Which one do I run first?</b><span>Pick your situation below and get the command, what leaves your machine, and what you'll get.</span><br><a href="#route">Where to start ↓</a></div>
+      <div class="q" style="--c:var(--good)"><b>What do I hand my team?</b><span>A ranked report with the fix for each finding, a patch file, and a plan an engineer or a tool can apply.</span><br><a href="#map">How it connects ↓</a></div>
+      <div class="q" style="--c:var(--crit)"><b>What do I hand my MSP?</b><span>incident-response keeps the case file and timeline and writes the handoff package, with evidence hashes.</span><br><a href="#route">Under attack ↓</a></div>
+    </div>
+  </div>
+</header>
+
+<!-- 2. ROUTER -->
+<section class="sec" id="route" data-sec>
+  <div class="wrap">
+    <p class="kicker">Where to start</p>
+    <h2>What's going on this week?</h2>
+    <p class="lead">Pick one. The commands run from the repo root after <code>git clone</code>. In your coding assistant, the slash command does the same with the agent confirming findings for you.</p>
+    <div class="router reveal">
+      <div><p class="lab">Your situation</p><div class="seg" id="r-pick" role="group" aria-label="Your situation"></div></div>
+      <div class="answer" id="r-out" aria-live="polite"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. FLOW MAP -->
+<section class="sec" id="map" data-sec>
+  <div class="wrap">
+    <p class="kicker">How it connects</p>
+    <h2>Five scanners, two shared files, three things that act on them.</h2>
+    <p class="lead">Each skill works alone. Given another skill's output, it uses it: the web route table tells the agent scanner which routes reach a model, and the container map tells it what a tool exploit can reach. Every scanner writes the same remediation plan, and two of them write an incident handoff. <b>Click a box</b> to see what it reads and what it hands on.</p>
+    <figure class="fig reveal">
+      <div class="mapgrid">
+        <div class="map-scroll"><svg id="m-svg" class="map" viewBox="0 0 1120 620" role="group" aria-label="The skills and the files they pass between them. Each box is a button."></svg></div>
+        <div class="detail" id="m-detail" aria-live="polite"></div>
+      </div>
+      <div class="legend"><span><i style="--c:var(--warn)"></i>reads</span><span><i style="--c:var(--good)"></i>hands on</span><span><i class="d" style="--c:var(--axis)"></i>join between scanners (a flag)</span></div>
+      <figcaption>Flags are the real ones: <code>surface.py --web-surface</code> on llm-app-hardening reads web-app-hardening's <code>surface.py --format json</code> output, and so on. None of the joins is required.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 4. GATE SIMULATOR -->
+<section class="sec" id="yes" data-sec>
+  <div class="wrap">
+    <p class="kicker">Who says yes</p>
+    <h2>Four ways a fix gets applied, each with its own approval.</h2>
+    <p class="lead">auto-remediate applies only what a skill computed or a person approved, on a local branch, and never pushes. Each lane has its own rule for who says yes. Two findings lock lanes for the whole repo: a <b>malicious package</b> (the machine may be compromised, so nothing automated runs except containment), and <b>text aimed at an AI</b> (planted instructions, so nothing a model drafted is applied). Turn them on and watch the lanes.</p>
+    <div class="gsim reveal">
+      <div>
+        <fieldset class="flags"><legend>What the scan found in this repo</legend><div id="g-flags"></div></fieldset>
+        <fieldset><legend>The work tree</legend><div id="g-tree"></div></fieldset>
+        <p class="cap">The rules here mirror <code>pipeline/scripts/remediate.py</code>, and a test keeps them in step. The full model is <a href="https://github.com/chadbernick/security_skills/blob/main/skills/auto-remediate/cookbook/safety-model.md" rel="noopener noreferrer">safety-model.md</a>.</p>
+      </div>
+      <div class="lanes" id="g-lanes"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. TRY IT -->
+<section class="sec" id="try" data-sec>
+  <div class="wrap">
+    <p class="kicker">Try it in 60 seconds</p>
+    <h2>Run the whole suite on repos that aren't yours.</h2>
+    <p class="lead">The demo company scans the skills' own test fixtures, generated on your machine: a vulnerable web app, an LLM agent with MCP servers, Docker and Kubernetes files, classical-crypto configs and pinned dependencies with known CVEs. Nothing is run, and nothing outside <code>.cache/demo/</code>, <code>reports/</code> and <code>pipeline/state/</code> is written. You need Git and Python 3.11 or newer.</p>
+    <div class="cmds reveal" id="t-cmds" style="margin-top:30px"></div>
+    <p class="cap">The scan sends the demo's package names and versions to OSV.dev and CVE IDs to FIRST EPSS, and fetches CISA's KEV list. Add <code>--offline</code> to the scan to keep everything local; the dependency findings are then empty. Then open <code>reports/dashboard/example-company-board.html</code>: findings split into agent-safe, needs a person, and remediated.</p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p>Read next: the <a href="https://github.com/chadbernick/security_skills/blob/main/README.md" rel="noopener noreferrer">README</a> · <a href="https://github.com/chadbernick/security_skills/blob/main/skills/auto-remediate/README.md" rel="noopener noreferrer">auto-remediate</a> · <a href="https://github.com/chadbernick/security_skills/blob/main/pipeline/README.md" rel="noopener noreferrer">the pipeline</a> · <a href="https://github.com/chadbernick/security_skills/blob/main/docs/REMEDIATION-HANDOFF.md" rel="noopener noreferrer">the remediation handoff contract</a> · <a href="https://github.com/chadbernick/security_skills/blob/main/docs/FACTORY.md" rel="noopener noreferrer">the factory</a></p>
+    <ul>
+      <li><a href="https://github.com/chadbernick/security_skills" rel="noopener noreferrer">github.com/chadbernick/security_skills</a></li>
+      <li>MIT licensed</li>
+      <li>No scripts or styles from anywhere else; this page makes no requests</li>
+    </ul>
+  </div>
+</footer>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+// Build DOM with createElement and textContent only: no HTML strings anywhere on this page.
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const k in attrs) k === 'class' ? (e.className = attrs[k]) : e.setAttribute(k, attrs[k]);
+  for (const c of kids) if (c != null && c !== false) e.append(c);
+  return e;
+};
+const NS = 'http://www.w3.org/2000/svg';
+const s = (tag, attrs = {}, ...kids) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  for (const c of kids) if (c != null) e.append(c);
+  return e;
+};
+
+/* ---------------------------------------------------------------- 1. rules */
+const RULES = [
+  ['01', 'Read-only by default', 'The scanners never edit code, run the app, start an MCP server or apply their own patches. They print the command for a person to run.'],
+  ['02', 'Nothing to install', 'Standard-library Python 3.11+. Optional scanners such as Semgrep or Trivy are vetted and installed only with your consent.'],
+  ['03', 'Says what leaves first', 'Every network call is named before it happens, and most skills make none by default. --offline keeps everything on the machine.'],
+  ['04', 'Named people decide', 'Accepting a risk, suppressing a finding or approving a fix needs a named person. auto-remediate commits on a local branch and never pushes.'],
+];
+$('#rules').append(...RULES.map(([n, t, p]) => h('div', { class: 'card' }, h('span', { class: 'n' }, n), h('b', { class: 't' }, t), h('p', {}, p))));
+
+/* ---------------------------------------------------------------- 2. router */
+// Every command and flag below exists: pipeline/tests/test_suite_page.py runs each script's --help and checks.
+const NET = { none: 'var(--good)', on: 'var(--serious)' };  // green: nothing by default; orange: lookups by default
+const ROUTES = [
+  { id: 'cve', label: 'Weekly vulnerability review', sub: 'Which CVEs matter this week?', skill: 'cve-triage', slash: '/cve-triage',
+    who: 'For the CTO, VP Engineering and engineering managers.',
+    cmds: ['python3 skills/cve-triage/scripts/triage.py brief --repo ~/code/app --out reports/EXPOSURE-BRIEF.md',
+           'python3 skills/cve-triage/scripts/triage.py --offline brief --repo ~/code/app --out reports/EXPOSURE-BRIEF.md'],
+    net: ['on', 'Package names and versions to OSV.dev, CVE IDs to FIRST EPSS, and the public CISA KEV feed. The second command uses only the local cache.'],
+    get: ['EXPOSURE-BRIEF.md: red, amber or green, the decisions leadership has to make, the upgrades to ship today, and where the scan is blind'],
+    hand: 'The brief goes to leadership; the upgrade rows go to the engineers who ship them. A malicious package or an exploited internet-facing CVE prints the ir.py open command.' },
+  { id: 'web', label: 'Shipping a web app', sub: 'Before release, or in every pull request', skill: 'web-app-hardening', slash: '/web-app-hardening',
+    who: 'For AppSec and engineering leads.',
+    cmds: ['python3 skills/web-app-hardening/scripts/scan.py --repo ~/code/app --out reports/web-scan.jsonl',
+           'python3 skills/web-app-hardening/scripts/surface.py --repo ~/code/app --scan reports/web-scan.jsonl --format json --out reports/web-surface.json',
+           'python3 skills/web-app-hardening/scripts/report.py --scan reports/web-scan.jsonl --surface reports/web-surface.json --repo ~/code/app --out reports/web-report.md --plan reports/web-plan.json'],
+    net: ['none', 'None by default. --deps sends package names and versions to OSV.dev; --tools downloads Semgrep\'s rule pack.'],
+    get: ['A report ranked P0 to P3 with containment steps for P0s', 'A remediation plan (remediation-plan/v1) and a checked patch file', 'In the assistant: each finding confirmed with file:line evidence, and every route\'s authorization audited'],
+    hand: 'The report to the team that owns the app; the plan to auto-remediate or an engineer.' },
+  { id: 'llm', label: 'Launching an AI agent or MCP server', sub: 'Tools, prompts, RAG, MCP configs', skill: 'llm-app-hardening', slash: '/llm-app-hardening',
+    who: 'For the teams building AI features.',
+    cmds: ['python3 skills/llm-app-hardening/scripts/scan.py --repo ~/code/agent --out reports/llm-scan.jsonl',
+           'python3 skills/llm-app-hardening/scripts/surface.py --repo ~/code/agent --scan reports/llm-scan.jsonl --out reports/llm-surface.json',
+           'python3 skills/llm-app-hardening/scripts/report.py --scan reports/llm-scan.jsonl --surface reports/llm-surface.json --repo ~/code/agent --out reports/llm-report.md --plan reports/llm-plan.json'],
+    net: ['none', 'None by default. --deps sends lockfile package names and versions to OSV.dev. It never calls a model or starts an MCP server.'],
+    get: ['Every agent\'s tools, what the model fills in, its exposure and blast radius, and the Lethal Trifecta check', 'A report mapped to the OWASP LLM and Agentic Top 10s, a plan and a checked patch', 'Under attack: an incident handoff that incident-response opens a case from'],
+    hand: 'The report to the AI team; the incident handoff to the incident commander.' },
+  { id: 'ctr', label: 'Auditing Docker or Kubernetes', sub: 'Dockerfiles, Compose, manifests', skill: 'container-hardening', slash: '/container-hardening',
+    who: 'For platform, DevOps and AppSec engineers.',
+    cmds: ['python3 skills/container-hardening/scripts/scan.py --repo ~/code/infra --out reports/ctr-scan.jsonl',
+           'python3 skills/container-hardening/scripts/surface.py --repo ~/code/infra --scan reports/ctr-scan.jsonl --out reports/ctr-surface.json',
+           'python3 skills/container-hardening/scripts/report.py --scan reports/ctr-scan.jsonl --surface reports/ctr-surface.json --repo ~/code/infra --out reports/ctr-report.md --plan reports/ctr-plan.json'],
+    net: ['none', 'None by default. --image runs grype on a local image, which downloads its vulnerability database and CISA\'s KEV list.'],
+    get: ['Each workload\'s exposure, posture and blast radius (host, cluster, cloud account)', 'Escape chains and the one setting that breaks each', 'A report, a plan and a patch for the mechanical fixes'],
+    hand: 'The report to the platform team; the auto-safe fixes to auto-remediate.' },
+  { id: 'pq', label: 'Post-quantum readiness', sub: 'TLS, SSH, keys, tokens', skill: 'pq-migrate', slash: '/pq-migrate',
+    who: 'For platform, infrastructure and AppSec engineers planning a migration.',
+    cmds: ['python3 skills/pq-migrate/scripts/scan.py --repo ~/code/app --out reports/pq-scan.jsonl',
+           'python3 skills/pq-migrate/scripts/surface.py --repo ~/code/app --scan reports/pq-scan.jsonl --out reports/pq-surface.json',
+           'python3 skills/pq-migrate/scripts/report.py --scan reports/pq-scan.jsonl --surface reports/pq-surface.json --repo ~/code/app --out reports/pq-report.md --plan reports/pq-plan.json'],
+    net: ['none', 'None by default. probe.py --probe connects to hosts you name; it lists them first and refuses private and metadata addresses unless told.'],
+    get: ['The classical crypto that harvest-now-decrypt-later exposes today, ranked, each threshold citing one of 197 cookbooks', 'Hop chains that stay open while any hop is classical', 'A plan whose exact edits a person approves one at a time'],
+    hand: 'The report to the platform team; committed keys or classically wrapped secrets go to incident-response as a handoff.' },
+  { id: 'ir', label: 'We\'re under attack', sub: 'Or something looks wrong right now', skill: 'incident-response', slash: '/incident-response',
+    who: 'For the incident commander, the scribe and the IT team on the bridge.',
+    cmds: ['python3 skills/incident-response/scripts/ir.py first-hour',
+           'python3 skills/incident-response/scripts/ir.py open --id ACME-001 --company acme --severity P1 --type web-compromise --env web',
+           'python3 skills/incident-response/scripts/ir.py sweep --id ACME-001 --input ./exports/'],
+    net: ['none', 'None. It reads only the files you name, and it never runs a cloud CLI or a command against your systems: it prints them for a person.'],
+    get: ['The first-hour card, then the case file and timeline', 'A DO NOW / HOLD FOR MSP plan where every change waits for the IC\'s recorded approval', 'A sweep of exported logs, sitreps, and the MSP handoff package with evidence hashes'],
+    hand: 'Sitreps to leadership; the handoff package to your MSP or IR firm. Run the hardening skill for the hit app in incident mode alongside.' },
+  { id: 'fleet', label: 'Rolling out across many repos', sub: 'A whole company, or a portfolio', skill: 'pipeline + auto-remediate', slash: '/auto-remediate',
+    who: 'For engineering leads and platform teams clearing the mechanical fixes.',
+    cmds: ['python3 pipeline/scripts/pipeline.py scan --company portfolio/acme.yaml --format md --out reports/acme-scan.md',
+           'python3 pipeline/scripts/remediate.py plan --company portfolio/acme.yaml --offline',
+           'python3 pipeline/scripts/dashboard.py build --company portfolio/acme.yaml --out-dir reports/dashboard'],
+    net: ['on', 'The scan makes cve-triage\'s OSV, EPSS and KEV lookups; add --offline for the cache only. The plan and the dashboard make none.'],
+    get: ['One merged, ranked report across every repo and all five scanners', 'A remediation plan per repo: what can be applied now, what waits for a person', 'A static dashboard and a board split into agent-safe, needs a person, and remediated'],
+    hand: 'The board to the team leads. remediate.py apply runs only after you read the plan, and commits on a local branch.' },
+];
+function renderRoute(id) {
+  const r = ROUTES.find(x => x.id === id);
+  $$('#r-pick button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.id === id)));
+  const c = NET[r.net[0]];
+  const out = $('#r-out');
+  out.replaceChildren(
+    h('p', { class: 'lab' }, 'Run'),
+    h('h3', {}, r.skill),
+    h('p', { class: 'who' }, r.who),
+    h('div', { class: 'row' }, h('b', {}, 'In the assistant'), h('div', {}, h('code', {}, r.slash))),
+    h('div', { class: 'row' }, h('b', {}, 'From the shell'), h('div', { class: 'cmds' }, ...r.cmds.map(cmdLine))),
+    h('div', { class: 'row' }, h('b', {}, 'Network'), h('div', { class: 'net' }, h('span', { class: 'dot', style: '--c:' + c }), h('span', {}, r.net[1]))),
+    h('div', { class: 'row' }, h('b', {}, 'You get'), h('ul', {}, ...r.get.map(g => h('li', {}, g)))),
+    h('div', { class: 'row' }, h('b', {}, 'Hand it to'), h('div', {}, r.hand)));
+  out.dataset.route = id;
+}
+function cmdLine(text) {
+  const b = h('button', { class: 'btn sm copy', type: 'button', 'data-copy': text, 'data-label': 'Copy' }, 'Copy');
+  b.addEventListener('click', () => copy(b));
+  const parts = text.split('  # ');
+  return h('div', { class: 'cmd' }, h('span', { class: 'c' }, h('span', { class: 'p' }, '$'), parts[0],
+    parts[1] ? h('span', { class: 'cm' }, '  # ' + parts[1]) : null), b);
+}
+async function copy(b) {
+  const text = b.dataset.copy.split('  # ')[0];
+  try { await navigator.clipboard.writeText(text); }
+  catch (_) { const ta = h('textarea'); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  b.textContent = 'Copied'; setTimeout(() => { b.textContent = b.dataset.label; }, 1400);
+}
+$('#r-pick').append(...ROUTES.map(r => {
+  const b = h('button', { type: 'button', 'data-id': r.id, 'aria-pressed': 'false' }, r.label, h('small', {}, r.sub));
+  b.addEventListener('click', () => renderRoute(r.id));
+  return b;
+}));
+renderRoute('cve');
+
+/* ---------------------------------------------------------------- 3. flow map */
+const NODES = [
+  { id: 'cve', label: 'cve-triage', sub: 'dependencies', x: 170, y: 30, k: 'scan' },
+  { id: 'web', label: 'web-app-hardening', sub: 'web code', x: 170, y: 150, k: 'scan' },
+  { id: 'llm', label: 'llm-app-hardening', sub: 'AI agents · MCP', x: 170, y: 270, k: 'scan' },
+  { id: 'ctr', label: 'container-hardening', sub: 'Docker · Kubernetes', x: 170, y: 390, k: 'scan' },
+  { id: 'pq', label: 'pq-migrate', sub: 'cryptography', x: 170, y: 510, k: 'scan' },
+  { id: 'plan', label: 'remediation-plan/v1', sub: 'every scanner · --plan', x: 520, y: 120, k: 'con', mono: true },
+  { id: 'ho', label: 'incident-handoff/v1', sub: '--incident-handoff', x: 520, y: 380, k: 'con', mono: true, ho: true },
+  { id: 'ar', label: 'auto-remediate', sub: 'applies approved fixes', x: 850, y: 120, k: 'act' },
+  { id: 'ir', label: 'incident-response', sub: 'the case', x: 850, y: 380, k: 'act' },
+  { id: 'pipe', label: 'pipeline', sub: 'per company · dashboard', x: 850, y: 520, k: 'act' },
+];
+const W = 240, H = 76;
+// [from, to, label, kind]: j = join flag between scanners, c = contract
+const EDGES = [
+  ['web', 'llm', 'surface.py --web-surface', 'j'], ['ctr', 'llm', 'surface.py --container-surface', 'j'],
+  ['cve', 'llm', 'scan.py --cve-triage', 'j'], ['web', 'ctr', 'report.py --web-scan', 'j'],
+  ['ctr', 'pq', 'surface.py --container-surface', 'j'], ['web', 'pq', 'surface.py --web-surface', 'j'],
+  ['llm', 'pq', 'surface.py --llm-surface', 'j'], ['cve', 'pq', 'scan.py --cve-triage', 'j'],
+  ['cve', 'plan', 'report --plan', 'c'], ['web', 'plan', 'report.py --plan', 'c'], ['llm', 'plan', 'report.py --plan', 'c'],
+  ['ctr', 'plan', 'report.py --plan', 'c'], ['pq', 'plan', 'report.py --plan', 'c'],
+  ['llm', 'ho', 'report.py --incident-handoff', 'c'], ['pq', 'ho', 'report.py --incident-handoff', 'c'],
+  ['plan', 'ar', 'plan · apply · apply-approved · apply-patch', 'c'], ['ho', 'ar', 'contain --handoff', 'c'],
+  ['ho', 'ir', 'ir.py open --from-handoff', 'c'], ['ar', 'ir', 'ir.py update --from-containment', 'c'],
+  ['cve', 'ir', 'brief prints ir.py open (KEV, malicious)', 'c'], ['pipe', 'ar', 'skill plans per repo', 'c'],
+];
+const ABOUT = {
+  cve: ['Reads lockfiles, SBOMs, container images (--image) and this machine (--host).', ['lockfiles · SBOMs · images · --host']],
+  web: ['Reads the app\'s routes, code, templates and lockfiles.', ['routes · code · templates']],
+  llm: ['Reads agent code, tool definitions, prompts, RAG and memory, MCP client configs and servers, and agent instruction files.', ['agent code · prompts · MCP configs']],
+  ctr: ['Reads Dockerfiles, Compose files and Kubernetes manifests.', ['Dockerfile · Compose · K8s manifests']],
+  pq: ['Reads TLS, SSH and proxy configs, base images, keys, tokens and secrets settings; probes endpoints only when told.', ['TLS · SSH · keys · images']],
+  plan: ['One format for every scanner: per finding, whether a tool may apply the fix (auto-safe), an exact edit a person approves (review), whether an LLM may draft it, or human-only.', []],
+  ho: ['P0 and P1 chains, tools and MCP servers to disable, credentials to rotate, and log sources to preserve, for the incident commander.', []],
+  ar: ['Applies what a skill computed or a person approved, in four lanes; one commit per fix on a local branch, an audit log, a PR description. Never pushes.', ['branch sec/auto-remediate-<run>', 'audit log · PR description']],
+  ir: ['Runs the case from the first hour to lessons learned: timeline, log sweep, a gated plan, sitreps and the MSP handoff.', ['exported logs (ir.py sweep)', 'case file · sitreps · MSP handoff']],
+  pipe: ['Runs all five scanners across every repo a company configures, merges and ranks the findings, writes each skill\'s plan, and builds the dashboard.', ['company.yaml', 'merged report · dashboard · board']],
+};
+const byId = Object.fromEntries(NODES.map(n => [n.id, n]));
+const anchor = (n, side) => side === 'r' ? [n.x + W, n.y + H / 2] : side === 'l' ? [n.x, n.y + H / 2] :
+  side === 't' ? [n.x + W / 2, n.y] : [n.x + W / 2, n.y + H];
+function edgePath(e) {
+  const a = byId[e[0]], b = byId[e[1]];
+  if (e[3] === 'j') {  // joins between scanners: arcs on the left of the column, wider for longer spans
+    const [x1, y1] = anchor(a, 'l'), [x2, y2] = anchor(b, 'l');
+    const span = Math.abs(y2 - y1) / 120, off = (e[0] === 'cve' ? -7 : e[0] === 'web' ? 0 : 7);
+    const bx = x1 - 28 - span * 30;
+    return { d: `M${x1} ${y1 + off} C ${bx} ${y1 + off}, ${bx} ${y2 + off}, ${x2 - 4} ${y2 + off}` };
+  }
+  if (e[0] === 'cve' && e[1] === 'ir') {  // over the top and down the right edge
+    return { d: `M${a.x + W / 2} ${a.y} C ${a.x + W / 2} 8, ${b.x + W + 16} 8, ${b.x + W + 16} 200 L ${b.x + W + 16} ${b.y + 18} L ${b.x + W + 4} ${b.y + 18}` };
+  }
+  if (e[0] === 'ar' && e[1] === 'ir') {
+    const [x1, y1] = anchor(a, 'b'), [x2, y2] = anchor(b, 't');
+    return { d: `M${x1} ${y1} L ${x2} ${y2 - 4}` };
+  }
+  if (e[0] === 'pipe') {  // up the left of the actors column
+    const [x1, y1] = anchor(a, 'l'), [x2, y2] = anchor(b, 'l');
+    return { d: `M${x1} ${y1} C ${x1 - 46} ${y1}, ${x2 - 46} ${y2 + 22}, ${x2 - 4} ${y2 + 22}` };
+  }
+  const [x1, y1] = anchor(a, 'r'), [x2, y2] = anchor(b, 'l');
+  const mx = (x1 + x2) / 2;
+  return { d: `M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - 4} ${y2}` };
+}
+const svg = $('#m-svg');
+const gEdges = s('g'), gNodes = s('g');
+svg.append(s('defs', {}, ...['in', 'out', 'base'].map(k => s('marker', { id: 'mk-' + k, viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto' },
+  s('path', { d: 'M0 0L10 5L0 10z', fill: k === 'in' ? '#fab219' : k === 'out' ? '#0ca30c' : '#383835' })))), gEdges, gNodes);
+const edgeEls = EDGES.map(e => {
+  const p = edgePath(e);
+  const path = s('path', { class: 'edge' + (e[3] === 'j' ? ' j' : ''), d: p.d, 'marker-end': 'url(#mk-base)' });
+  path.append(s('title', {}, byId[e[0]].label + ' → ' + byId[e[1]].label + ': ' + e[2]));
+  gEdges.append(path);
+  return { e, path };
+});
+NODES.forEach(n => {
+  const g = s('g', { class: 'node k-' + n.k + (n.mono ? ' mono' : '') + (n.ho ? ' ho' : ''), tabindex: '0', role: 'button', 'aria-label': n.label, 'data-id': n.id },
+    s('rect', { x: n.x, y: n.y, width: W, height: H, rx: 14 }),
+    s('text', { class: 't', x: n.x + W / 2, y: n.y + 33, 'text-anchor': 'middle' }, n.label),
+    s('text', { class: 's', x: n.x + W / 2, y: n.y + 56, 'text-anchor': 'middle' }, n.sub));
+  const go = () => focusNode(n.id);
+  g.addEventListener('click', go);
+  g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } });
+  gNodes.append(g);
+});
+function focusNode(id) {
+  svg.classList.add('focus');
+  const rel = new Set();
+  const ins = [], outs = [];
+  edgeEls.forEach(x => {
+    const inn = x.e[1] === id, out = x.e[0] === id;
+    x.path.classList.toggle('in', inn); x.path.classList.toggle('out', out);
+    x.path.setAttribute('marker-end', 'url(#mk-' + (inn ? 'in' : out ? 'out' : 'base') + ')');
+    if (inn) { rel.add(x.e[0]); ins.push(x.e); }
+    if (out) { rel.add(x.e[1]); outs.push(x.e); }
+  });
+  const runs = id === 'pipe' ? ['cve', 'web', 'llm', 'ctr', 'pq'] : [];
+  runs.forEach(r => rel.add(r));
+  $$('.node', svg).forEach(g => { g.classList.toggle('on', g.dataset.id === id); g.classList.toggle('rel', rel.has(g.dataset.id)); });
+  const n = byId[id], [about, own] = ABOUT[id];
+  const name = x => byId[x].label;
+  const li = (who, flag) => h('li', {}, h('b', {}, who), ' · ', h('code', {}, flag));
+  const inList = ins.map(e => li(name(e[0]), e[2]));
+  const outList = outs.map(e => li(name(e[1]), e[2]));
+  const reads = n.k === 'scan' || id === 'ir' || id === 'pipe' ? own.slice(0, 1) : [];
+  const writes = id === 'ar' || id === 'ir' || id === 'pipe' ? own.slice(-1) : [];
+  $('#m-detail').replaceChildren(
+    h('div', { class: 'hd' }, h('p', { class: 'lab' }, n.k === 'scan' ? 'Scanning skill' : n.k === 'con' ? 'Shared file' : 'Acts on the files'), h('h3', {}, n.label)),
+    h('div', {}, h('p', {}, about),
+      runs.length ? h('h4', { class: 'runs' }, 'Runs') : null, runs.length ? h('ul', {}, h('li', {}, 'all five scanners, on every repo in company.yaml')) : null),
+    h('div', {}, h('h4', { class: 'in' }, 'Reads'), h('ul', {}, ...reads.map(r => h('li', {}, r)), ...inList,
+      (!reads.length && !inList.length) ? h('li', {}, 'nothing from another skill') : null)),
+    h('div', {}, h('h4', { class: 'out' }, 'Hands on'), h('ul', {}, ...outList, ...writes.map(w => h('li', {}, w)),
+      (!outList.length && !writes.length) ? h('li', {}, 'nothing') : null)));
+  $('#m-detail').dataset.node = id;
+  $('#m-detail').dataset.ins = ins.length; $('#m-detail').dataset.outs = outs.length;
+}
+focusNode('llm');
+
+/* ---------------------------------------------------------------- 4. gate simulator */
+/* LOGIC:BEGIN  mirrors pipeline/scripts/remediate.py: GATE_RULES, the malicious-package skip in gather_candidates()
+   and apply_patch() (containment isn't skipped), GitSession's refusal of a work tree with uncommitted changes to
+   tracked files, apply_patch()'s gate and verify checks, apply_approved_cli()'s hash binding, and containment.py's
+   refusal of a dispatcher handler. pipeline/tests/test_suite_page.py checks the constants against the code. */
+const GATE_RULES = ['prompt-injection-text', 'hidden-unicode', 'tool-poisoning', 'prompt-injection-in-repo'];
+const LANES = ['auto-safe', 'review', 'drafted-patch', 'containment'];
+const MALICIOUS_BLOCKS = ['auto-safe', 'review', 'drafted-patch'];
+const AI_TEXT_BLOCKS = ['drafted-patch'];
+// One lane's outcome: [state, reason]. state: applied, waiting (no yes yet), skipped, refused.
+function decide(lane, g, l) {
+  if (g.malicious && MALICIOUS_BLOCKS.includes(lane))
+    return ['refused', 'The repo has a malicious-package finding: incident first. Its machine and credentials may be compromised, and a package manager there runs install scripts.'];
+  if (g.aiText && AI_TEXT_BLOCKS.includes(lane))
+    return ['refused', 'Text aimed at an AI is in the repo (' + GATE_RULES.slice(0, 3).join(', ') + '). An agent that read it drafted this patch, so it isn\'t applied.'];
+  if (!l.yes) return ['waiting', { 'auto-safe': 'Waiting for the batch yes (apply --yes).', review: 'Waiting for a person to approve this fix by its hash.',
+    'drafted-patch': 'Waiting for a person\'s yes for this patch.', containment: 'Waiting for the incident commander to name this target.' }[lane]];
+  if (g.dirty) return ['refused', 'The work tree has uncommitted changes to tracked files. Commit or stash them first; nothing is mixed into someone\'s work.'];
+  if (lane === 'auto-safe' && l.stale) return ['skipped', 'The line changed since the scan, so its hash no longer matches. Skipped and logged; rescan to get a fresh fix.'];
+  if (lane === 'review' && l.stale) return ['refused', 'The approved hash is not the one a fresh scan computes. The fix changed after the person approved it, so the approval doesn\'t carry over.'];
+  if (lane === 'drafted-patch' && l.stale) return ['refused', 'mkpatch --verify didn\'t pass for these exact bytes. A patch is applied only with a passing verdict for the same patch.'];
+  if (lane === 'drafted-patch' && l.protected) return ['refused', 'The patch touches CI or hooks, which run with the repo\'s secrets on the next push. The person has to name each path (--allow-path).'];
+  if (lane === 'containment' && l.stale) return ['refused', 'One handler runs every tool, so a guard can\'t disable just this one. A person contains it another way.'];
+  return ['applied', { 'auto-safe': 'Applied: the skill\'s exact edit, rechecked by a rescan. One commit on sec/auto-remediate-<run>.',
+    review: 'Applied: the fix whose hash the person approved, then rescanned. If the target were still open, it would be put back.',
+    'drafted-patch': 'Applied after the rescan showed every target closed and nothing new; otherwise it is reversed.',
+    containment: 'Contained: the handler fails closed, committed on its own branch with a git revert rollback, and the result goes to ir.py update --from-containment.' }[lane]];
+}
+/* LOGIC:END */
+const LANE_UI = {
+  'auto-safe': { c: 'var(--good)', name: 'Auto-safe', cmd: 'apply --yes', what: 'The skill\'s exact change marked autonomy agent: a debug flag, a Compose line, hidden Unicode, a dependency pin.',
+    yes: 'The user said yes to the batch', stale: 'The line changed since the scan' },
+  review: { c: 'var(--warn)', name: 'Review', cmd: 'apply-approved --approve ID=SHA', what: 'An exact change a person approves one at a time, shown with the legitimate use it could break.',
+    yes: 'A person approved this fix', stale: 'The fix changed after the approval' },
+  'drafted-patch': { c: 'var(--blue)', name: 'Drafted patch', cmd: 'apply-patch --yes', what: 'A patch an agent drafted and the producing skill\'s mkpatch --verify checked in a temporary copy.',
+    yes: 'A person approved this patch', stale: 'Verification failed, or was for other bytes', protected: 'The patch touches CI or git hooks' },
+  containment: { c: 'var(--crit)', name: 'Containment', cmd: 'contain --yes', what: 'During an incident: a tool\'s handler made to fail closed, or an MCP server removed from a client config.',
+    yes: 'The incident commander named this target', stale: 'One handler runs every tool (a dispatcher)' },
+};
+const STATE_C = { applied: 'var(--good)', waiting: 'var(--muted)', skipped: 'var(--warn)', refused: 'var(--crit)' };
+const G = { malicious: false, aiText: false, dirty: false };
+const L = Object.fromEntries(LANES.map(x => [x, { yes: true, stale: false, protected: false }]));
+const ck = (id, label, note, checked, on) => {
+  const i = h('input', { type: 'checkbox', id });
+  i.checked = checked;
+  i.addEventListener('change', () => { on(i.checked); renderLanes(); });
+  return h('label', { class: 'ck', for: id }, i, h('span', {}, label, note ? h('small', {}, note) : null));
+};
+$('#g-flags').append(
+  ck('g-mal', 'A malicious package', 'cve-triage matched an OSV MAL- advisory', false, v => { G.malicious = v; }),
+  ck('g-ai', 'Text aimed at an AI', 'planted instructions, hidden Unicode or tool poisoning', false, v => { G.aiText = v; }));
+$('#g-tree').append(ck('g-dirty', 'Uncommitted changes to tracked files', null, false, v => { G.dirty = v; }));
+const laneEls = {};
+LANES.forEach(lane => {
+  const u = LANE_UI[lane];
+  const state = h('span', { class: 'state' }), why = h('p', { class: 'why' });
+  const asks = h('div', { class: 'ask' },
+    ck('l-' + lane + '-yes', u.yes, null, true, v => { L[lane].yes = v; }),
+    ck('l-' + lane + '-stale', u.stale, null, false, v => { L[lane].stale = v; }),
+    u.protected ? ck('l-' + lane + '-prot', u.protected, null, false, v => { L[lane].protected = v; }) : null);
+  const el = h('div', { class: 'lane', style: '--c:' + u.c, 'data-lane': lane },
+    h('div', { class: 'lh' }, h('span', { class: 'ln' }, u.name), h('span', { class: 'cmdn' }, u.cmd)),
+    h('p', { class: 'what' }, u.what), asks, state, why);
+  laneEls[lane] = { el, state, why };
+  $('#g-lanes').append(el);
+});
+function renderLanes() {
+  LANES.forEach(lane => {
+    const [st, why] = decide(lane, G, L[lane]);
+    const x = laneEls[lane];
+    x.state.textContent = st;
+    x.state.style.setProperty('--sc', STATE_C[st]);
+    x.why.textContent = why;
+    x.el.dataset.state = st;
+    x.el.classList.toggle('locked', st === 'refused' && (G.malicious || G.aiText));
+  });
+}
+renderLanes();
+
+/* ---------------------------------------------------------------- 5. try it */
+const TRY = [
+  'git clone https://github.com/chadbernick/security_skills.git && cd security_skills',
+  'python3 pipeline/scripts/make_demo.py  # the demo repos, in .cache/demo/',
+  'python3 pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml --format md --out reports/demo-scan.md',
+  'python3 pipeline/scripts/remediate.py plan --company portfolio/example-company.yaml --offline --format md',
+  'python3 pipeline/scripts/dashboard.py build --company portfolio/example-company.yaml --out-dir reports/dashboard',
+];
+$('#t-cmds').append(...TRY.map(cmdLine));
+
+/* ---------------------------------------------------------------- chrome and self-check */
+function initChrome() {
+  const bar = $('#progress'), links = $$('#top-nav a'), secs = $$('[data-sec]');
+  const onScroll = () => { const d = document.documentElement; bar.style.transform = 'scaleX(' + Math.min(1, d.scrollTop / Math.max(1, d.scrollHeight - d.clientHeight)) + ')'; };
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  const nav = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) links.forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#' + e.target.id));
+  }), { rootMargin: '-45% 0px -50% 0px' });
+  secs.forEach(x => nav.observe(x));
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }),
+    { threshold: .06, rootMargin: '0px 0px -6% 0px' });
+  $$('.reveal').forEach(n => io.observe(n));
+}
+function selfCheck() {
+  const all = { yes: true, stale: false, protected: false };
+  const run = g => LANES.map(l => decide(l, { malicious: false, aiText: false, dirty: false, ...g }, all)[0]).join(',');
+  console.assert(run({}) === 'applied,applied,applied,applied', 'all approved: ' + run({}));
+  console.assert(run({ malicious: true }) === 'refused,refused,refused,applied', 'malicious: ' + run({ malicious: true }));
+  console.assert(run({ aiText: true }) === 'applied,applied,refused,applied', 'ai text: ' + run({ aiText: true }));
+  console.assert(run({ dirty: true }) === 'refused,refused,refused,refused', 'dirty: ' + run({ dirty: true }));
+  console.assert(decide('auto-safe', {}, { yes: true, stale: true })[0] === 'skipped', 'stale auto-safe is skipped');
+  console.assert(decide('review', {}, { yes: false })[0] === 'waiting', 'no yes is waiting');
+  console.assert(EDGES.every(e => byId[e[0]] && byId[e[1]]), 'every edge joins two nodes');
+  console.assert(ROUTES.length === 7 && NODES.length === 10, 'routes and nodes');
+  document.documentElement.dataset.selfcheck = 'done';
+}
+initChrome(); selfCheck();
+})();
+</script>
+</body>
+</html>

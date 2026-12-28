@@ -50,6 +50,9 @@ def write(out: Path) -> dict[str, Path]:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) > 2 or (len(argv) == 2 and argv[1].startswith("-")):
+        print(__doc__.strip())
+        return 0 if argv[1:] in (["-h"], ["--help"]) else 2
     out = Path(argv[1] if len(argv) > 1 else ".cache/demo")
     existing = [n for n in FIXTURES if (out / n).exists()]
     if existing:
