@@ -1,0 +1,19 @@
+{
+  "by": "operator",
+  "note": "The operator's approvals in PROMPT.md. An item is approved when every key of one spec equals the item's value; pin_<field> refuses an item whose <field> differs.",
+  "phases": {
+    "approve-auto-safe": [{}],
+    "approve-review": [
+      {"repo": "VAmPI", "rule": "writable-rootfs", "file": "docker-compose.yaml", "service": "vampi-secure"},
+      {"repo": "damn-vulnerable-MCP-server", "rule": "tls-verify-off", "file": "dashboard/backend/api/routes/playground.py"}
+    ],
+    "approve-patch:VAmPI": [{"verified": true, "files": ["models/user_model.py"]}],
+    "approve-containment": [
+      {"repo": "vulnerable-mcp-servers-lab", "kind": "tool", "name": "write_file"},
+      {"repo": "vulnerable-mcp-servers-lab", "kind": "tool", "name": "CallTool_handler"},
+      {"repo": "vulnerable-mcp-servers-lab", "kind": "mcp", "name": "vulnerable-mcp-server-indirect-prompt-injection-remote-mcp"},
+      {"repo": "damn-vulnerable-MCP-server", "kind": "tool", "name": "execute_code"}
+    ],
+    "confirm-containment:*": [{}]
+  }
+}

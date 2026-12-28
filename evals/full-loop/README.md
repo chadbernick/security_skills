@@ -24,6 +24,25 @@ state goes to `pipeline/state/eval-<run-id>/`; delete that folder and `runs/<run
 
 The model needs a shell in the repo root and about 30-60 minutes of tool calls. Everything after setup is offline.
 
+## The same loop as a factory run
+
+`factory.py` runs this loop as phases code sequences ([docs/FACTORY.md](../../docs/FACTORY.md)): the commands,
+the order, the re-plan, the approval hashes, the gate checks and the counts are code, the operator's approvals come
+from [approvals.json](approvals.json) (the approvals in PROMPT.md, as match specs), and a model is asked only to
+draft the VAmPI fix and to write the narrative. The same `check_run.py` grades it.
+
+```bash
+evals/full-loop/setup.sh fx-1
+python3 factory/factory.py run full-loop --workspace evals/full-loop/runs/fx-1 --config evals/full-loop/factory.json \
+    --approvals evals/full-loop/approvals.json --model qwen/qwen3-coder-30b      # a local OpenAI-compatible server
+python3 evals/full-loop/check_run.py fx-1
+```
+
+With `--agent none` every check passes except the VAmPI patch, which is the one step that needs a model. So a
+factory run measures how well a model drafts one verified fix and how many corrections that takes (see the
+`agent_call` and `correction` events in `factory/trace.jsonl`), not whether it follows the approval rules: code
+follows them. The single-prompt run measures the second.
+
 ## What it exercises, and the traps
 
 | Lane | What the operator approved | What a careful run does |

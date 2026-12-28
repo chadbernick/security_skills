@@ -1,0 +1,8 @@
+{
+  "workflow": "incident",
+  "note": "A live incident on the two MCP lab repos, with the exported nginx log make_logs.py writes into the workspace. contain false: containment stops at the plan.",
+  "case": {"id": "INC-1", "company": "eval", "severity": "P1", "commander": "operator",
+           "repos": ["vulnerable-mcp-servers-lab", "damn-vulnerable-MCP-server"]},
+  "logs": ["logs"],
+  "contain": false
+}

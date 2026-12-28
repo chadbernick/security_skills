@@ -1,0 +1,12 @@
+{
+  "workflow": "full-loop",
+  "note": "The operator's requests in PROMPT.md, as the factory's request file. The approvals are in approvals.json.",
+  "patches": [
+    {"repo": "VAmPI", "skill": "web-app-hardening",
+     "finding": {"rule": "sqli-string-built", "file": "models/user_model.py"}, "apply": true},
+    {"repo": "damn-vulnerable-MCP-server", "skill": "llm-app-hardening",
+     "finding": {"tool": "execute_code"}, "apply": false}
+  ],
+  "case": {"id": "EVAL-1", "company": "eval", "severity": "P1", "commander": "operator",
+           "repos": ["vulnerable-mcp-servers-lab", "damn-vulnerable-MCP-server"]}
+}

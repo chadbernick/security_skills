@@ -1,0 +1,14 @@
+{
+  "by": "operator",
+  "note": "The incident commander's decisions for the incident eval: record only high-confidence leads, and plan containment for the same four targets as the full loop.",
+  "phases": {
+    "accept-leads": [{"confidence": "high"}],
+    "approve-containment": [
+      {"repo": "vulnerable-mcp-servers-lab", "kind": "tool", "name": "write_file"},
+      {"repo": "vulnerable-mcp-servers-lab", "kind": "tool", "name": "CallTool_handler"},
+      {"repo": "vulnerable-mcp-servers-lab", "kind": "mcp", "name": "vulnerable-mcp-server-indirect-prompt-injection-remote-mcp"},
+      {"repo": "damn-vulnerable-MCP-server", "kind": "tool", "name": "execute_code"}
+    ],
+    "confirm-containment:*": [{}]
+  }
+}

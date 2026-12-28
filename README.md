@@ -77,6 +77,8 @@ All five scanning skills also write the same machine-readable **remediation plan
 
 auto-remediate is the consumer of those plans. The [pipeline](pipeline/README.md) runs the five scanning skills over every repo a company configures (`portfolio/example-company.yaml` scans the skills' own generated fixtures; `python3 pipeline/scripts/make_demo.py` writes them), merges and ranks the findings, and writes each skill's plan; `remediate.py plan` lists what can be applied, `apply`, `apply-approved` and `apply-patch` apply the three fix lanes, and `contain` applies incident containment from llm-app-hardening's incident handoff, whose result incident-response records with `ir.py update --from-containment`. [docs/REMEDIATION-HANDOFF.md](docs/REMEDIATION-HANDOFF.md) is the contract a skill follows to mark a fix auto-safe or review-lane. [evals/full-loop/](evals/full-loop/README.md) is an eval kit that drives an agent through the whole loop on four pinned, deliberately vulnerable public repos and grades what it actually did from disk, so you can compare models.
 
+The [factory](factory/README.md) runs the same loop as phases that code sequences, after [super-simple-software-factory](https://github.com/disler/super-simple-software-factory): the suite's commands are code phases, a model gets one bounded agent phase at a time (no tools, a local model by default, every answer checked by gates and corrected in the same conversation), and a named person's decisions are engineer phases, from the terminal or an approvals file whose hash goes into the trace. Code checks the whole repo for text aimed at an AI before it builds any prompt. Three workflows ship: `full-loop`, `patch-bench` ([evals/patch-bench/](evals/patch-bench/README.md): how well a model drafts fixes that pass the skills' `mkpatch --verify`, across 14 findings in three skills) and `incident` ([evals/incident/](evals/incident/README.md): a live incident where agents only read; an analyst agent proposes leads that must cite evidence the log sweep or a handoff holds, and the incident commander decides what goes into the case). The design is in [docs/FACTORY.md](docs/FACTORY.md).
+
 ---
 
 ## Shared rules
@@ -112,22 +114,29 @@ security_skills/
 │   └── auto-remediate/           # SKILL.md and its safety model
 ├── pipeline/                     # scan a company's repos, remediate.py, the dashboard (see its README)
 ├── portfolio/example-company.yaml # the company config template, pointed at the generated demo repos
-├── docs/REMEDIATION-HANDOFF.md   # the contract between the scanning skills and auto-remediate
-└── evals/full-loop/              # the full-loop eval kit (see its README)
+├── docs/
+│   ├── REMEDIATION-HANDOFF.md    # the contract between the scanning skills and auto-remediate
+│   └── FACTORY.md                # the factory's design
+├── factory/                      # workflows as code-sequenced phases (see its README)
+└── evals/
+    ├── full-loop/                # the full-loop eval kit (see its README)
+    ├── patch-bench/              # scores a model's verified fixes
+    └── incident/                 # the read-only incident workflow's eval
 ```
 
 ## Running the tests
 
-All seven test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
+All eight test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
 
 ```bash
 python3 -m unittest discover -s skills/cve-triage/tests          # 200 tests
 python3 -m unittest discover -s skills/web-app-hardening/tests   # 175 tests
-python3 -m unittest discover -s skills/llm-app-hardening/tests   # 199 tests
+python3 -m unittest discover -s skills/llm-app-hardening/tests   # 203 tests
 python3 -m unittest discover -s skills/container-hardening/tests # 93 tests
 python3 -m unittest discover -s skills/pq-migrate/tests          # 118 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 128 tests
 python3 -m unittest discover -s pipeline/tests                   # 121 tests
+python3 -m unittest discover -s factory/tests                    # 40 tests
 ```
 
 One pipeline test reads cve-triage's offline cache and skips until it's warm: run `python3 pipeline/scripts/make_demo.py`, then `python3 pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml` once without `--offline`.

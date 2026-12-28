@@ -38,7 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lah_rules as R  # noqa: E402
 
-VERSION = "0.9.0"
+VERSION = "0.9.1"
 TEST_DIRS = {"tests", "test", "__tests__", "spec", "fixtures", "testdata", "evals", "integration_tests", "e2e",
              "test_data", "testing"}
 SKIP_DIRS = {".git", "node_modules", "vendor", "target", "dist", "build", ".venv", "venv", "env", "__pycache__",
@@ -130,10 +130,31 @@ def collect(target: str) -> R.Index:
     return R.build_index(root, files)
 
 
+CODING_AGENT_RULES = {"prompt-injection-text", "hidden-unicode"}
+
+
+def check_coding_agent_text(idx: R.Index) -> list[dict]:
+    """In a repo with no LLM code, the one model that reads it is a coding agent (and any remediation agent):
+    check its instruction files and the source for text aimed at it, and nothing else."""
+    out = []
+    for rel, text in idx.prompts.items():
+        if R.INSTRUCTION_FILE.search(rel):
+            out += [f for f in R.analyze_prompt(rel, text) if f["rule"] in CODING_AGENT_RULES]
+    for rel in idx.py:
+        out += R.analyze_hidden(rel, idx.py[rel][0])
+    for rel in idx.js:
+        out += R.analyze_hidden(rel, idx.js[rel][0])
+    return out
+
+
 def check(idx: R.Index) -> list[dict]:
     out = []
     if not idx.llm_signal:
-        return out
+        out = check_coding_agent_text(idx)
+        for f in out:
+            f["fingerprint"] = fingerprint(f["rule"], f["file"], f.pop("_key", ""))
+            f.update(R.remediation(idx, f))
+        return number_repeats(out)
     for rel, ln, msg in idx.errors:
         out.append(R.Finding("parse-error", rel, ln, f"could not parse: {msg}", key="parse"))
     for rel in idx.py:
@@ -291,7 +312,7 @@ def main(argv=None):
     for idx in idxs:
         if not idx.llm_signal:
             notes.append(f"No LLM, agent or MCP code found in {idx.root.name} (no SDK import, manifest dependency or "
-                         "MCP config): nothing was checked.")
+                         "MCP config): only coding-agent instruction files and hidden Unicode were checked.")
         else:
             notes.append(f"{idx.root.name}: {len(idx.tools)} tool(s), {len(idx.prompts)} prompt file(s), "
                          f"{len(idx.mcp_configs)} MCP config(s); signals at {', '.join(idx.llm_signal[:3])}"
