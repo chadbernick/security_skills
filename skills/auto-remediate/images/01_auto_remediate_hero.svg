@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 430" width="1200" height="430" role="img" aria-label="auto-remediate takes the remediation plans, verified patches and incident handoffs the other skills write, and applies them in four lanes, each with its own rule for who says yes: the auto-safe batch, review-lane fixes approved one at a time by hash, verified drafted patches, and containment the incident commander picks. It rescans before every write, commits each fix on a local branch with a PR description and an audit log, and never pushes">
+<title>auto-remediate takes the remediation plans, verified patches and incident handoffs the other skills write, and applies them in four lanes, each with its own rule for who says yes: the auto-safe batch, review-lane fixes approved one at a time by hash, verified drafted patches, and containment the incident commander picks. It rescans before every write, commits each fix on a local branch with a PR description and an audit log, and never pushes</title>
+<defs><marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8f8f8a"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d03b3b"/></marker><marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0a526"/></marker><marker id="arG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0ca30c"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3987e5"/></marker><marker id="arv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a78bfa"/></marker></defs>
+<rect width="1200" height="430" rx="16" fill="#0d0d0d"/>
+<text x="600" y="52" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#f2f2f0" font-weight="600" text-anchor="middle">Applies what the skills computed, and nothing it wrote itself</text>
+<text x="600" y="82" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#8f8f8a" font-weight="400" text-anchor="middle">Rescans before every write. One commit per fix on a local branch. Never pushes.</text>
+<rect x="40" y="120" width="260" height="72" rx="12" fill="#1a1a19" stroke="#0ca30c" stroke-width="1.6"/>
+<text x="170" y="152" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#f2f2f0" font-weight="700" text-anchor="middle">remediation-plan/v1</text>
+<text x="170" y="174" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">from the five scanners</text>
+<path d="M302 156 C 340 156, 340 186, 378 186" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="40" y="212" width="260" height="72" rx="12" fill="#1a1a19" stroke="#3987e5" stroke-width="1.6"/>
+<text x="170" y="244" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#f2f2f0" font-weight="700" text-anchor="middle">patch + verify.json</text>
+<text x="170" y="266" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">mkpatch --verify passed</text>
+<path d="M302 248 C 340 248, 340 226, 378 226" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="40" y="304" width="260" height="72" rx="12" fill="#1a1a19" stroke="#d03b3b" stroke-width="1.6"/>
+<text x="170" y="336" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#f2f2f0" font-weight="700" text-anchor="middle">incident-handoff/v1</text>
+<text x="170" y="358" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">tools · MCP servers to cut</text>
+<path d="M302 340 C 340 340, 340 266, 378 266" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="380" y="112" width="440" height="300" rx="12" fill="#1a1a19" stroke="#0ca30c" stroke-width="2"/>
+<text x="600" y="146" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#f2f2f0" font-weight="700" text-anchor="middle">auto-remediate</text>
+<rect x="400" y="166" width="124" height="24" rx="12" fill="#0ca30c" fill-opacity="0.16" stroke="#0ca30c" stroke-width="1.2"/>
+<text x="462.0" y="183" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#0ca30c" font-weight="600" text-anchor="middle">auto-safe</text>
+<text x="540" y="177" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#f2f2f0" font-weight="600" text-anchor="start">the skill's exact change</text>
+<text x="540" y="196" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="start">one yes for the batch</text>
+<rect x="400" y="226" width="124" height="24" rx="12" fill="#e0a526" fill-opacity="0.16" stroke="#e0a526" stroke-width="1.2"/>
+<text x="462.0" y="243" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#e0a526" font-weight="600" text-anchor="middle">review</text>
+<text x="540" y="237" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#f2f2f0" font-weight="600" text-anchor="start">exact change + review_risk</text>
+<text x="540" y="256" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="start">a person, per fix, bound to its hash</text>
+<rect x="400" y="286" width="124" height="24" rx="12" fill="#3987e5" fill-opacity="0.16" stroke="#3987e5" stroke-width="1.2"/>
+<text x="462.0" y="303" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#3987e5" font-weight="600" text-anchor="middle">drafted patch</text>
+<text x="540" y="297" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#f2f2f0" font-weight="600" text-anchor="start">verified by the skill</text>
+<text x="540" y="316" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="start">a person, per patch</text>
+<rect x="400" y="346" width="124" height="24" rx="12" fill="#d03b3b" fill-opacity="0.16" stroke="#d03b3b" stroke-width="1.2"/>
+<text x="462.0" y="363" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#d03b3b" font-weight="600" text-anchor="middle">containment</text>
+<text x="540" y="357" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13.5" fill="#f2f2f0" font-weight="600" text-anchor="start">tool or MCP server off</text>
+<text x="540" y="376" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="start">the incident commander, per target</text>
+<path d="M822 262 L 878 262" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="880" y="112" width="280" height="300" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="1020" y="146" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="17" fill="#f2f2f0" font-weight="700" text-anchor="middle">On a local branch</text>
+<text x="900" y="176" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#f2f2f0" font-weight="600" text-anchor="start">sec/auto-remediate-&lt;run&gt;</text>
+<text x="900" y="194" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#c9c9c5" font-weight="400" text-anchor="start">one commit per fix</text>
+<text x="900" y="222" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="600" text-anchor="start">PR description</text>
+<text x="900" y="240" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#c9c9c5" font-weight="400" text-anchor="start">findings · risks · checklist</text>
+<text x="900" y="268" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="600" text-anchor="start">audit log (.jsonl)</text>
+<text x="900" y="286" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#c9c9c5" font-weight="400" text-anchor="start">every edit's hash and result</text>
+<text x="900" y="314" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="600" text-anchor="start">containment result</text>
+<text x="900" y="332" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#c9c9c5" font-weight="400" text-anchor="start">for ir.py update</text>
+<text x="900" y="360" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="600" text-anchor="start">nothing pushed</text>
+<text x="900" y="378" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#c9c9c5" font-weight="400" text-anchor="start">you open the PR</text>
+</svg>

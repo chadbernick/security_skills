@@ -295,13 +295,15 @@ def render_company_page(summary):
     skill_badges = "".join(_pill(f"{s}: {n}", SKILL_COLOR.get(s, "#555")) + " "
                            for s, n in sorted(skill_counts.items(), key=lambda kv: -kv[1]))
 
+    # nested f-strings with the same quote need Python 3.12; the suite supports 3.11
+    agent_label, human_label = f"🤖 agent-safe: {auto['agent']}", f"🧑 human-in-the-loop: {auto['human']}"
     parts = [f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>{_esc(name)}</title>"
             f"<style>{CSS}</style></head><body>{nav}", f"<h1>{_esc(name)}</h1>",
             f'<p class="small">Last scan: {_esc(summary["last_scan"])} · {summary["scan_count"]} scan(s) in '
             f'history · {len(summary["repos"])} system(s) configured</p>',
             f'<p>{_bar(counts)}</p>', f"<p>{skill_badges}</p>",
-            f'<p>{_pill(f"🤖 agent-safe: {auto["agent"]}", AUTONOMY_COLOR["agent"])} '
-            f'{_pill(f"🧑 human-in-the-loop: {auto["human"]}", AUTONOMY_COLOR["human"])}</p>']
+            f'<p>{_pill(agent_label, AUTONOMY_COLOR["agent"])} '
+            f'{_pill(human_label, AUTONOMY_COLOR["human"])}</p>']
 
     if summary["resolved"]:
         parts.append(f'<div class="good"><strong>✅ {len(summary["resolved"])} finding(s) remediated</strong> '
@@ -322,9 +324,9 @@ def render_company_page(summary):
         else:
             parts.append(f'<p class="small mono">{_esc(sys_group["path"])}</p>')
         if sys_group["findings"]:
-            parts.append(f'<p>{_bar(sys_counts, 200)} &nbsp; '
-                         f'{_pill(f"🤖 {sys_auto["agent"]}", AUTONOMY_COLOR["agent"])} '
-                         f'{_pill(f"🧑 {sys_auto["human"]}", AUTONOMY_COLOR["human"])}</p>')
+            agent_pill = _pill("🤖 " + str(sys_auto["agent"]), AUTONOMY_COLOR["agent"])
+            human_pill = _pill("🧑 " + str(sys_auto["human"]), AUTONOMY_COLOR["human"])
+            parts.append(f'<p>{_bar(sys_counts, 200)} &nbsp; {agent_pill} {human_pill}</p>')
             parts.append(_findings_table(sys_group["findings"], limit=40))
         else:
             parts.append('<p class="good">No open findings on this system.</p>')
@@ -369,11 +371,13 @@ def render_index(summaries):
             continue
         c = _sev_counts(s["current"])
         a = _autonomy_counts(s["current"])
+        pills = (_pill("🤖 " + str(a["agent"]), AUTONOMY_COLOR["agent"]) + " " +
+                 _pill("🧑 " + str(a["human"]), AUTONOMY_COLOR["human"]))
         rows.append(
             f'<tr><td><a href="{s["slug"]}.html">{_esc(s["name"])}</a> '
             f'(<a href="{s["slug"]}-board.html">board</a>)</td>'
             f'<td>{len(s["repos"])}</td><td>{_bar(c, 180)}</td>'
-            f'<td>{_pill(f"🤖 {a["agent"]}", AUTONOMY_COLOR["agent"])} {_pill(f"🧑 {a["human"]}", AUTONOMY_COLOR["human"])}</td></tr>')
+            f'<td>{pills}</td></tr>')
     body = ("<table><tr><th>Company</th><th>Systems</th><th>Findings</th><th>Autonomy</th></tr>"
            + "".join(rows) + "</table>") if summaries else "<p>No companies configured under the portfolio directory.</p>"
     return f"""<!DOCTYPE html>

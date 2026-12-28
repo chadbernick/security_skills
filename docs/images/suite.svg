@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-label="How the security skills fit together: five scanning skills read your repos, containers and machines and write the same remediation plan; auto-remediate applies the fixes a person approves, on a local branch; llm-app-hardening and pq-migrate write incident handoffs that incident-response opens a case from, and cve-triage starts one for a KEV or malicious package; the pipeline runs it all per company with a dashboard; the factory runs the loop as code-sequenced phases with people approving">
+<title>How the security skills fit together: five scanning skills read your repos, containers and machines and write the same remediation plan; auto-remediate applies the fixes a person approves, on a local branch; llm-app-hardening and pq-migrate write incident handoffs that incident-response opens a case from, and cve-triage starts one for a KEV or malicious package; the pipeline runs it all per company with a dashboard; the factory runs the loop as code-sequenced phases with people approving</title>
+<defs><marker id="arg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8f8f8a"/></marker><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#d03b3b"/></marker><marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0a526"/></marker><marker id="arG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0ca30c"/></marker><marker id="arb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3987e5"/></marker><marker id="arv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#a78bfa"/></marker></defs>
+<rect width="1200" height="660" rx="16" fill="#0d0d0d"/>
+<text x="600" y="50" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#f2f2f0" font-weight="600" text-anchor="middle">Five scanners, two contracts, one person saying yes</text>
+<text x="600" y="80" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#8f8f8a" font-weight="400" text-anchor="middle">Every skill reads and reports. auto-remediate writes only what a skill computed and a person approved, on a local branch.</text>
+<text x="110" y="124" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8f8f8a" font-weight="700" text-anchor="middle">WHAT IS READ</text>
+<rect x="30" y="150" width="160" height="70" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="110.0" y="181.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">Repos</text>
+<text x="110.0" y="201.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">code · lockfiles · configs</text>
+<path d="M192 185 L 236 185" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="30" y="250" width="160" height="70" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="110.0" y="281.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">Containers</text>
+<text x="110.0" y="301.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">Dockerfile · Compose · K8s</text>
+<path d="M192 285 L 236 285" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="30" y="350" width="160" height="70" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="110.0" y="381.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">Machines</text>
+<text x="110.0" y="401.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">--host · endpoints (opt-in)</text>
+<path d="M192 385 L 236 385" fill="none" stroke="#8f8f8a" stroke-width="2" marker-end="url(#arg)"/>
+<rect x="30" y="460" width="160" height="70" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="110.0" y="491.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">Exported logs</text>
+<text x="110.0" y="511.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">web · cloud · identity</text>
+<text x="355" y="124" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8f8f8a" font-weight="700" text-anchor="middle">FIVE SCANNING SKILLS</text>
+<rect x="240" y="134" width="230" height="408" rx="12" fill="#0d0d0d" stroke="#33332f" stroke-width="1.2" stroke-dasharray="5 5"/>
+<rect x="250" y="144" width="210" height="60" rx="12" fill="#1a1a19" stroke="#3987e5" stroke-width="1.8"/>
+<text x="355.0" y="170.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">cve-triage</text>
+<text x="355.0" y="190.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">dependencies · KEV · EPSS</text>
+<rect x="250" y="220" width="210" height="60" rx="12" fill="#1a1a19" stroke="#3987e5" stroke-width="1.8"/>
+<text x="355.0" y="246.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">web-app-hardening</text>
+<text x="355.0" y="266.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">routes · injection · authz</text>
+<rect x="250" y="296" width="210" height="60" rx="12" fill="#1a1a19" stroke="#3987e5" stroke-width="1.8"/>
+<text x="355.0" y="322.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">llm-app-hardening</text>
+<text x="355.0" y="342.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">agents · tools · MCP</text>
+<rect x="250" y="372" width="210" height="60" rx="12" fill="#1a1a19" stroke="#3987e5" stroke-width="1.8"/>
+<text x="355.0" y="398.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">container-hardening</text>
+<text x="355.0" y="418.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">escapes · RBAC · egress</text>
+<rect x="250" y="448" width="210" height="60" rx="12" fill="#1a1a19" stroke="#3987e5" stroke-width="1.8"/>
+<text x="355.0" y="474.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">pq-migrate</text>
+<text x="355.0" y="494.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">classical crypto · HNDL</text>
+<text x="355" y="534" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8f8f8a" font-weight="400" text-anchor="middle">joined by each other's surface maps</text>
+<text x="640" y="124" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8f8f8a" font-weight="700" text-anchor="middle">SHARED CONTRACTS</text>
+<rect x="540" y="150" width="200" height="92" rx="12" fill="#1a1a19" stroke="#0ca30c" stroke-width="1.8"/>
+<text x="640.0" y="202.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#f2f2f0" font-weight="700" text-anchor="middle">remediation-plan/v1</text>
+<text x="640" y="218" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">auto-safe · review · draft</text>
+<rect x="540" y="330" width="200" height="80" rx="12" fill="#1a1a19" stroke="#d03b3b" stroke-width="1.8"/>
+<text x="640.0" y="376.0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" fill="#f2f2f0" font-weight="700" text-anchor="middle">incident-handoff/v1</text>
+<text x="640" y="392" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">chains · tools · keys to rotate</text>
+<rect x="540" y="450" width="200" height="60" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="640.0" y="476.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">SARIF · fleet board</text>
+<text x="640.0" y="496.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">for CI and dashboards</text>
+<path d="M462 174 C 500 174, 500 196, 538 196" fill="none" stroke="#0ca30c" stroke-width="1.6" marker-end="url(#arG)"/>
+<path d="M462 250 C 500 250, 500 196, 538 196" fill="none" stroke="#0ca30c" stroke-width="1.6" marker-end="url(#arG)"/>
+<path d="M462 326 C 500 326, 500 196, 538 196" fill="none" stroke="#0ca30c" stroke-width="1.6" marker-end="url(#arG)"/>
+<path d="M462 402 C 500 402, 500 196, 538 196" fill="none" stroke="#0ca30c" stroke-width="1.6" marker-end="url(#arG)"/>
+<path d="M462 478 C 500 478, 500 196, 538 196" fill="none" stroke="#0ca30c" stroke-width="1.6" marker-end="url(#arG)"/>
+<path d="M462 326 C 505 326, 505 362, 538 362" fill="none" stroke="#d03b3b" stroke-width="1.6" marker-end="url(#arr)"/>
+<path d="M462 478 C 505 478, 505 380, 538 380" fill="none" stroke="#d03b3b" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="990" y="124" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" fill="#8f8f8a" font-weight="700" text-anchor="middle">WHO ACTS</text>
+<rect x="810" y="140" width="360" height="170" rx="12" fill="#1a1a19" stroke="#0ca30c" stroke-width="2"/>
+<text x="990" y="172" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f0" font-weight="700" text-anchor="middle">auto-remediate</text>
+<rect x="830" y="190" width="120" height="24" rx="12" fill="#0ca30c" fill-opacity="0.16" stroke="#0ca30c" stroke-width="1.2"/>
+<text x="890.0" y="207" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#0ca30c" font-weight="600" text-anchor="middle">auto-safe</text>
+<text x="966" y="207" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="start">one yes for the batch</text>
+<rect x="830" y="218" width="120" height="24" rx="12" fill="#e0a526" fill-opacity="0.16" stroke="#e0a526" stroke-width="1.2"/>
+<text x="890.0" y="235" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#e0a526" font-weight="600" text-anchor="middle">review</text>
+<text x="966" y="235" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="start">a yes per fix, by hash</text>
+<rect x="830" y="246" width="120" height="24" rx="12" fill="#3987e5" fill-opacity="0.16" stroke="#3987e5" stroke-width="1.2"/>
+<text x="890.0" y="263" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#3987e5" font-weight="600" text-anchor="middle">drafted patch</text>
+<text x="966" y="263" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="start">a yes per verified patch</text>
+<rect x="830" y="274" width="120" height="24" rx="12" fill="#d03b3b" fill-opacity="0.16" stroke="#d03b3b" stroke-width="1.2"/>
+<text x="890.0" y="291" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#d03b3b" font-weight="600" text-anchor="middle">containment</text>
+<text x="966" y="291" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="start">the IC, per target</text>
+<path d="M742 196 L 808 196" fill="none" stroke="#0ca30c" stroke-width="2" marker-end="url(#arG)"/>
+<rect x="810" y="330" width="360" height="104" rx="12" fill="#1a1a19" stroke="#d03b3b" stroke-width="2"/>
+<text x="990" y="360" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" fill="#f2f2f0" font-weight="700" text-anchor="middle">incident-response</text>
+<text x="990" y="383" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#c9c9c5" font-weight="400" text-anchor="middle">case file · log sweep · gated plan · sitreps</text>
+<text x="990" y="404" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#8f8f8a" font-weight="400" text-anchor="middle">ir.py open --from-handoff</text>
+<text x="990" y="424" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#8f8f8a" font-weight="400" text-anchor="middle">cve-triage starts one for a KEV or malicious package</text>
+<path d="M742 370 L 808 370" fill="none" stroke="#d03b3b" stroke-width="2" marker-end="url(#arr)"/>
+<path d="M990 312 L 990 328" fill="none" stroke="#d03b3b" stroke-width="1.6" marker-end="url(#arr)"/>
+<text x="1000" y="324" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" fill="#8f8f8a" font-weight="400" text-anchor="start">containment result</text>
+<rect x="810" y="452" width="360" height="60" rx="12" fill="#1a1a19" stroke="#33332f" stroke-width="1.5"/>
+<text x="990.0" y="478.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#f2f2f0" font-weight="700" text-anchor="middle">pipeline + dashboard</text>
+<text x="990.0" y="498.0" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#c9c9c5" font-weight="400" text-anchor="middle">runs it all per company · a board by lane</text>
+<path d="M192 495 L 215 495 Q 222 495 222 502 L 222 560 Q 222 567 229 567 L 1176 567 Q 1186 567 1186 557 L 1186 392 Q 1186 382 1176 382" fill="none" stroke="#8f8f8a" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arg)"/>
+<text x="700" y="586" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#8f8f8a" font-weight="400" text-anchor="middle">exported logs → ir.py sweep</text>
+<rect x="30" y="610" width="1140" height="40" rx="12" fill="#16141d" stroke="#a78bfa" stroke-width="1.5"/>
+<text x="600" y="636" font-family="ui-sans-serif, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#f2f2f0" font-weight="600" text-anchor="middle">factory: code sequences the loop · a model gets one bounded phase, no tools · people approve in engineer phases</text>
+</svg>

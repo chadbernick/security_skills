@@ -1,0 +1,91 @@
+# Every test suite, on the oldest and newest Python the suite supports, plus an offline smoke test of the
+# demo company: make_demo.py, a pipeline scan, a remediation plan and the dashboard. Nothing here needs a secret
+# or the network beyond checkout and Python setup.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: tests (Python ${{ matrix.python }}, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.11", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.13"
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Every file parses on this Python
+        run: git ls-files -z '*.py' | xargs -0 python -c 'import ast, sys; [ast.parse(open(f, encoding="utf-8").read(), f) for f in sys.argv[1:]]'
+      - name: cve-triage
+        run: python -m unittest discover -s skills/cve-triage/tests
+      - name: web-app-hardening
+        run: python -m unittest discover -s skills/web-app-hardening/tests
+      - name: llm-app-hardening
+        run: python -m unittest discover -s skills/llm-app-hardening/tests
+      - name: container-hardening
+        run: python -m unittest discover -s skills/container-hardening/tests
+      - name: pq-migrate
+        run: python -m unittest discover -s skills/pq-migrate/tests
+      - name: incident-response
+        run: python -m unittest discover -s skills/incident-response/tests
+      - name: pipeline and auto-remediate
+        run: python -m unittest discover -s pipeline/tests
+      - name: factory
+        run: python -m unittest discover -s factory/tests
+
+  demo:
+    name: demo company, offline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Generate the demo repos
+        run: python pipeline/scripts/make_demo.py
+      - name: Scan the demo company (offline; dependency lookups are skipped on an empty cache)
+        run: python pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml --offline --format md --out reports/demo-scan.md
+      - name: Remediation plan
+        run: python pipeline/scripts/remediate.py plan --company portfolio/example-company.yaml --offline --format md > reports/demo-plan.md
+      - name: Dashboard
+        run: python pipeline/scripts/dashboard.py build --company portfolio/example-company.yaml --out-dir reports/dashboard
+      - name: Every scanner contributed, and the plan has fixes to apply
+        run: |
+          python - <<'PY'
+          import re, sys
+          scan = open("reports/demo-scan.md").read()
+          missing = [s for s in ("llm-app-hardening", "container-hardening", "web-app-hardening", "pq-migrate") if s not in scan]
+          plan = open("reports/demo-plan.md").read()
+          m = re.search(r"(\d+) can be applied now", plan)
+          print("scanners missing:", missing, "| applicable now:", m.group(1) if m else None)
+          sys.exit(1 if missing or not m or int(m.group(1)) == 0 else 0)
+          PY

@@ -1,5 +1,7 @@
 # Security Skills
 
+[![tests](https://github.com/chadbernick/security_skills/actions/workflows/tests.yml/badge.svg)](https://github.com/chadbernick/security_skills/actions/workflows/tests.yml)
+
 > **Agent skills for the security work a mid-sized company actually has to do: know which vulnerabilities matter this week, find the weaknesses an AI-driven attacker would hit first in your code, your AI agents and your containers, and run an incident safely until the experts arrive.**
 > Each skill runs in your agentic coding tool of choice, including Claude Code, Kiro, Codex and Pi, and each one also works as a plain Python CLI.
 
@@ -17,7 +19,7 @@ The skills were built for a holding company rolling security practice out to its
 | [**container-hardening**](skills/container-hardening/README.md) | Reviews Dockerfiles, Compose files and Kubernetes manifests the way an attacker with code execution in a container would use them: maps every workload's exposure, posture and blast radius (host, cluster, cloud account, namespace, network), scans for privileged containers, runtime sockets and host mounts, service account tokens and RBAC, cloud workload identities (IRSA, EKS Pod Identity, GKE and Azure Workload Identity), missing NetworkPolicy and metadata egress, and secrets in images, env and committed Secrets (with vetted hadolint, checkov and grype when installed), builds escape chains, and ranks a fix plan with containment steps and a checked patch file. Joins web-app-hardening findings to the workload they run in. Incident, full-review and pull-request modes, SARIF, and a fleet board. | Platform, DevOps and AppSec engineers, during an attack wave, a review or on every pull request | None by default. `--image` runs grype, which downloads its vulnerability database and CISA's KEV list |
 | [**pq-migrate**](skills/pq-migrate/README.md) | Finds the classical cryptography (RSA and elliptic curves) your repos, machines and services still depend on, and ranks it by what harvest-now-decrypt-later exposes today: curve and group pins in nginx, HAProxy, Caddy, Traefik, Envoy, Istio and PostgreSQL configs, `GODEBUG=tlsmlkem=0` and old `go` lines, load-balancer and CDN TLS policies, base images and runtimes below OpenSSL 3.5, libraries with their own TLS, SSH key exchange pins, secrets in git wrapped to classical recipients, committed keys, hard-coded JWT algorithms and cleartext connections. Every version threshold cites one of 197 per-technology cookbooks. Probes endpoints and clients on the wire (opt-in), builds end-to-end hop chains that stay open while any hop is classical, and writes a remediation plan whose exact edits a person approves one at a time. Joins the other skills' surface maps. Sweep, urgent and pull-request modes, SARIF, and a fleet board. | Platform, infrastructure and AppSec engineers planning or checking a post-quantum migration | None by default. `probe.py --probe` connects to the hosts you name (it lists them first and refuses private addresses unless told) |
 | [**incident-response**](skills/incident-response/README.md) | Runs a confirmed incident from the first hour to lessons learned: keeps the case file and timeline, sweeps exported logs, prints a DO NOW / HOLD FOR MSP plan with exact commands, gates every change on a recorded approval, and writes sitreps and the MSP handoff. | The incident commander, the scribe, and the IT team on the bridge | None. It reads only the files you name |
-| [**auto-remediate**](skills/auto-remediate/SKILL.md) | Applies the fixes the other skills hand off, and nothing of its own, in four lanes with their own rule for who says yes: the exact changes a skill marks auto-safe (one yes for the batch), exact review-lane fixes a person approves one at a time (bound to each fix's hash), a drafted patch the producing skill's `mkpatch.py --verify` passed (a yes per patch), and during an incident the containment the incident commander picks (a tool's handler made to fail closed, an MCP server removed from a client config). Rescans before every write, edits a line only if it still hashes to what the skill saw, commits each fix on its own local branch with a PR description and an audit log, and never pushes. Runs over the [pipeline](pipeline/README.md), which scans every repo a company configures with the five scanning skills and builds a static dashboard and board. | Engineering leads and platform teams clearing the mechanical fixes, and the incident commander during containment | None with `--offline`. Without it, cve-triage's OSV, KEV and EPSS lookups |
+| [**auto-remediate**](skills/auto-remediate/README.md) | Applies the fixes the other skills hand off, and nothing of its own, in four lanes with their own rule for who says yes: the exact changes a skill marks auto-safe (one yes for the batch), exact review-lane fixes a person approves one at a time (bound to each fix's hash), a drafted patch the producing skill's `mkpatch.py --verify` passed (a yes per patch), and during an incident the containment the incident commander picks (a tool's handler made to fail closed, an MCP server removed from a client config). Rescans before every write, edits a line only if it still hashes to what the skill saw, commits each fix on its own local branch with a PR description and an audit log, and never pushes. Runs over the [pipeline](pipeline/README.md), which scans every repo a company configures with the five scanning skills and builds a static dashboard and board. | Engineering leads and platform teams clearing the mechanical fixes, and the incident commander during containment | None with `--offline`. Without it, cve-triage's OSV, KEV and EPSS lookups |
 
 <table>
 <tr>
@@ -29,6 +31,9 @@ The skills were built for a holding company rolling security practice out to its
 <td width="33%"><a href="skills/container-hardening/README.md"><img src="skills/container-hardening/images/01_container_hardening_hero.png" alt="container-hardening: the exposed workload, the attacker's first commands, and the one setting that turns them into an escape"></a></td>
 <td width="33%"><a href="skills/incident-response/README.md"><img src="skills/incident-response/images/01_incident_response_hero.svg" alt="incident-response: your team's checklist and scribe until the MSP takes over"></a></td>
 <td width="33%"><a href="skills/pq-migrate/README.md"><img src="skills/pq-migrate/images/01_pq_migrate_hero.png" alt="pq-migrate: the math that protects the internet is running out of time"></a></td>
+</tr>
+<tr>
+<td colspan="3"><a href="skills/auto-remediate/README.md"><img src="skills/auto-remediate/images/01_auto_remediate_hero.svg" alt="auto-remediate: applies what the skills computed, in four lanes with their own approval rule, on a local branch; never pushes"></a></td>
 </tr>
 </table>
 
@@ -58,18 +63,25 @@ python3 skills/pq-migrate/scripts/scan.py --version
 python3 skills/incident-response/scripts/ir.py --version
 ```
 
+### Try it in 60 seconds
+
+The demo company scans the skills' own fixtures, generated on your machine: a vulnerable web app, an LLM agent with MCP servers, Docker and Kubernetes files, classical-crypto configs and pinned dependencies with known CVEs. Nothing is cloned, run or changed outside `.cache/demo/` and `reports/`.
+
+```bash
+python3 pipeline/scripts/make_demo.py                       # write the demo repos to .cache/demo/
+python3 pipeline/scripts/pipeline.py scan --company portfolio/example-company.yaml --format md --out reports/demo-scan.md
+python3 pipeline/scripts/remediate.py plan --company portfolio/example-company.yaml --offline --format md > reports/demo-plan.md
+python3 pipeline/scripts/dashboard.py build --company portfolio/example-company.yaml --out-dir reports/dashboard
+open reports/dashboard/example-company-board.html           # or xdg-open on Linux
+```
+
+The scan sends the demo's package names and versions to OSV.dev and CVE IDs to FIRST EPSS, and fetches CISA's KEV list. Add `--offline` to keep everything local; the dependency findings then stay empty. `reports/demo-scan.md` has every finding ranked across five skills, `reports/demo-plan.md` says which fixes a tool could apply now and which wait for a person, and the board splits them by lane.
+
 ---
 
 ## How they fit together
 
-```
-  cve-triage                                       incident-response
-  ----------                                       -----------------
-  weekly exposure brief                            first hour, case file, plan, sweep,
-  finds a malicious package (MAL-)        --->     gates, sitreps, MSP handoff
-  or a KEV finding on an internet-facing           ir.py open --type supply-chain | web-compromise
-  service you can't patch today
-```
+![How the skills fit together: five scanners read repos, containers and machines and write two shared contracts; auto-remediate applies approved fixes, incident-response runs the case, the pipeline runs it all per company, and the factory sequences the loop](docs/images/suite.svg)
 
 When cve-triage finds a malicious package or an actively exploited, internet-facing vulnerability, the brief prints the exact `ir.py open ...` command to start a case in incident-response, plus the first 15 minutes for teams that haven't installed it. web-app-hardening covers the application's own code rather than its dependencies; under active attack it gives the containment steps for its P0 findings and offers `ir.py open --type web-compromise`. container-hardening covers what happens after an exploit lands: give it web-app-hardening's scan (`report.py --web-scan`) and each web RCE or SSRF shows the blast radius of the workload it runs in; under active attack it offers `ir.py open --type malware,credential-compromise`. llm-app-hardening covers the AI agents in the same code. It joins the other skills' output when given: web-app-hardening's route table (`surface.py --web-surface`) decides which routes reach an agent, container-hardening's surface (`--container-surface`) says what a tool RCE or SSRF reaches and whether egress is constrained, and cve-triage's scan (`scan.py --cve-triage`) supplies dependency priorities; in return it lists the packages its public agents import for cve-triage's exposure profile. Under active attack it writes an incident handoff (`report.py --incident-handoff`) that incident-response opens a case from (`ir.py open --from-handoff`). pq-migrate covers the cryptography under all of them: give it container-hardening's, web-app-hardening's and llm-app-hardening's surface maps (`surface.py --container-surface / --web-surface / --llm-surface`) and cve-triage's inventory (`scan.py --cve-triage`), and committed keys or secrets behind classical wraps become an incident handoff (`report.py --incident-handoff`). None of the skills depends on another.
 
@@ -104,6 +116,7 @@ security_skills/
 ├── NOTICE                        # third-party code and its licence
 ├── .gitignore                    # reports/, incidents/, pipeline state, company configs, local profiles and caches
 ├── .claude/skills/               # links to skills/ for Claude Code discovery
+├── .github/workflows/tests.yml   # CI: every suite on Python 3.11 and 3.13, and the offline demo
 ├── skills/
 │   ├── cve-triage/               # see its README
 │   ├── web-app-hardening/        # see its README
@@ -111,12 +124,13 @@ security_skills/
 │   ├── container-hardening/      # see its README
 │   ├── pq-migrate/               # see its README
 │   ├── incident-response/        # see its README
-│   └── auto-remediate/           # SKILL.md and its safety model
+│   └── auto-remediate/           # see its README
 ├── pipeline/                     # scan a company's repos, remediate.py, the dashboard (see its README)
 ├── portfolio/example-company.yaml # the company config template, pointed at the generated demo repos
 ├── docs/
 │   ├── REMEDIATION-HANDOFF.md    # the contract between the scanning skills and auto-remediate
-│   └── FACTORY.md                # the factory's design
+│   ├── FACTORY.md                # the factory's design
+│   └── images/                   # the suite diagram and the script that draws it
 ├── factory/                      # workflows as code-sequenced phases (see its README)
 └── evals/
     ├── full-loop/                # the full-loop eval kit (see its README)
@@ -126,7 +140,7 @@ security_skills/
 
 ## Running the tests
 
-All eight test suites are offline and need only Python. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
+All eight test suites are offline and need only Python. CI runs them on every push and pull request, on Python 3.11 and 3.13 (Linux) and 3.13 (macOS), plus the demo company offline. One cve-triage test also runs the explainer's JavaScript with Node.js when it's installed, and skips otherwise.
 
 ```bash
 python3 -m unittest discover -s skills/cve-triage/tests          # 200 tests
