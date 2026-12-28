@@ -2,6 +2,8 @@
 
 An agent skill that finds the weaknesses in an LLM, agent, RAG or MCP application that let an attacker turn the model's tools against the system: prompt injection steering a tool, confused-deputy tools that act on another user's data, data leaving through tools or rendered Markdown, and malicious or floating MCP servers. It reports a prioritized fix plan. It reads and reports; it never calls a model, starts an MCP server or edits the code.
 
+**[Open the interactive explainer](https://chadbernick.github.io/security_skills/llm-app-hardening/)**: a five-minute interactive walkthrough in your browser. From a clone it's `explainer/index.html`.
+
 Standard-library Python 3.11+. No model, API key or MCP runtime needed.
 
 ![A support agent with a lookup tool, the injected ticket that steers it, and the customer_id field the model fills in](images/01_llm_app_hardening_hero.png)

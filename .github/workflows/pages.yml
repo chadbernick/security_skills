@@ -1,0 +1,57 @@
+# Publishes the site: docs/index.html (the suite guide) as the home page and each skill's explainer at /<skill>/,
+# assembled by docs/build_site.py. The build checks every page (CSP present, nothing loaded from elsewhere,
+# every relative link resolves) and the guide's tests run first; a failure publishes nothing.
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/**
+      - skills/*/explainer/**
+      - pipeline/tests/test_suite_page.py
+      - .github/workflows/pages.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: The guide's tests (gate rules, commands and flags, page safety, the site build)
+        run: python -m unittest pipeline/tests/test_suite_page.py
+      - name: Build the site
+        run: python docs/build_site.py _site
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d  # v6.0.0
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf  # v5.0.1
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1

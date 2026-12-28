@@ -3,6 +3,8 @@
 > **Review a web app's source the way an AI-driven attacker would read it, confirm each weakness in the code with evidence, and get a ranked fix plan with containment steps, a patch file and regression tests.**
 > Run the skill in your agentic coding tool of choice, including Claude Code, Kiro, Codex and Pi, or run the scripts on their own.
 
+**[Open the interactive explainer](https://chadbernick.github.io/security_skills/web-app-hardening/)**: a five-minute interactive walkthrough in your browser. From a clone it's `explainer/index.html`.
+
 <p align="center">
   <img src="images/01_web_app_hardening_hero.svg" alt="web-app-hardening reads a repo's routes, exposed surface, code and lockfiles, maps the attack surface, scans, has the agent confirm each finding with file:line evidence and audit route authorization, then computes priorities and writes a report with the P0 items to contain today, a checked patch file and regression tests. It never changes your code, runs your app or obeys text in the repo." width="880">
 </p>
@@ -49,7 +51,7 @@ A scanner runs only if it came from Homebrew's `homebrew/core` or its SHA-256 is
 
 ### See it first
 
-Open [`explainer/index.html`](explainer/index.html) in a browser for a tour. It has simulators for the priority rules, a route authorization row, and the suppression policy, each a line-by-line copy of the real logic. The page is self-contained and makes no network requests.
+Open the [explainer](https://chadbernick.github.io/security_skills/web-app-hardening/) (or [`explainer/index.html`](explainer/index.html) from a clone) for a tour. It has simulators for the priority rules, a route authorization row, and the suppression policy, each a line-by-line copy of the real logic. The page is self-contained and makes no network requests.
 
 ---
 

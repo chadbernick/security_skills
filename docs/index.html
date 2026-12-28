@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
+<link rel="icon" href="images/favicon.svg" type="image/svg+xml">
 <title>Security Skills: where to start</title>
 <script>document.documentElement.classList.add('js')</script>
 <style>
@@ -64,6 +65,12 @@ h3{font-size:clamp(24px,2.3vw,32px);line-height:1.27;letter-spacing:-.018em;font
 .q b{display:block;color:var(--ink);font-size:calc(var(--fs) * 0.95);margin-bottom:6px}
 .q span{color:var(--ink-2);font-size:calc(var(--fs) * 0.8235)}
 .q a{font-size:calc(var(--fs) * 0.8235)}
+.deep{margin-top:40px}
+.deep .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.deep a{display:block;text-decoration:none;background:var(--surface);border:1px solid var(--ring);border-radius:12px;padding:14px 18px;color:var(--ink)}
+.deep a:hover{border-color:var(--blue)}
+.deep a b{display:block;font-size:calc(var(--fs) * 0.9)}
+.deep a span{color:var(--muted);font-size:calc(var(--fs) * 0.7451)}
 
 /* buttons */
 .seg{display:flex;flex-wrap:wrap;gap:8px}
@@ -156,7 +163,7 @@ footer{border-top:1px solid var(--line);padding:48px 0 80px;font-size:calc(var(-
 footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 26px}
 
 @media (max-width:1100px){.detail{grid-template-columns:minmax(0,1fr)}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.router,.mapgrid,.gsim{grid-template-columns:minmax(0,1fr)}.answer{position:static}.detail{min-height:0}}
-@media (max-width:700px){.wrap{padding:0 18px}.cards,.three,.lanes{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr);gap:4px}.hero{padding-top:100px}.fig{padding:18px}}
+@media (max-width:700px){.wrap{padding:0 18px}.cards,.three,.lanes,.deep .grid{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr);gap:4px}.hero{padding-top:100px}.fig{padding:18px}}
 </style>
 </head>
 <body>
@@ -181,6 +188,17 @@ footer ul{margin:12px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;
       <div class="q" style="--c:var(--blue)"><b>Which one do I run first?</b><span>Pick your situation below and get the command, what leaves your machine, and what you'll get.</span><br><a href="#route">Where to start ↓</a></div>
       <div class="q" style="--c:var(--good)"><b>What do I hand my team?</b><span>A ranked report with the fix for each finding, a patch file, and a plan an engineer or a tool can apply.</span><br><a href="#map">How it connects ↓</a></div>
       <div class="q" style="--c:var(--crit)"><b>What do I hand my MSP?</b><span>incident-response keeps the case file and timeline and writes the handoff package, with evidence hashes.</span><br><a href="#route">Under attack ↓</a></div>
+    </div>
+    <div class="deep reveal">
+      <p class="lab">Each skill, explained: interactive walkthroughs</p>
+      <div class="grid">
+        <a href="../skills/cve-triage/explainer/index.html"><b>cve-triage</b><span>from 50 CVEs to one page leadership can act on</span></a>
+        <a href="../skills/web-app-hardening/explainer/index.html"><b>web-app-hardening</b><span>what an automated attacker hits first in your code</span></a>
+        <a href="../skills/llm-app-hardening/explainer/index.html"><b>llm-app-hardening</b><span>whoever writes the model's input writes its tool calls</span></a>
+        <a href="../skills/container-hardening/explainer/index.html"><b>container-hardening</b><span>the one setting that turns code execution into an escape</span></a>
+        <a href="../skills/pq-migrate/explainer/index.html"><b>pq-migrate</b><span>what harvest-now-decrypt-later exposes today</span></a>
+        <a href="../skills/incident-response/explainer/index.html"><b>incident-response</b><span>a checklist and a scribe until the MSP takes over</span></a>
+      </div>
     </div>
   </div>
 </header>
@@ -287,14 +305,14 @@ $('#rules').append(...RULES.map(([n, t, p]) => h('div', { class: 'card' }, h('sp
 // Every command and flag below exists: pipeline/tests/test_suite_page.py runs each script's --help and checks.
 const NET = { none: 'var(--good)', on: 'var(--serious)' };  // green: nothing by default; orange: lookups by default
 const ROUTES = [
-  { id: 'cve', label: 'Weekly vulnerability review', sub: 'Which CVEs matter this week?', skill: 'cve-triage', slash: '/cve-triage',
+  { id: 'cve', label: 'Weekly vulnerability review', sub: 'Which CVEs matter this week?', more: ['../skills/cve-triage/explainer/index.html', 'The cve-triage explainer'], skill: 'cve-triage', slash: '/cve-triage',
     who: 'For the CTO, VP Engineering and engineering managers.',
     cmds: ['python3 skills/cve-triage/scripts/triage.py brief --repo ~/code/app --out reports/EXPOSURE-BRIEF.md',
            'python3 skills/cve-triage/scripts/triage.py --offline brief --repo ~/code/app --out reports/EXPOSURE-BRIEF.md'],
     net: ['on', 'Package names and versions to OSV.dev, CVE IDs to FIRST EPSS, and the public CISA KEV feed. The second command uses only the local cache.'],
     get: ['EXPOSURE-BRIEF.md: red, amber or green, the decisions leadership has to make, the upgrades to ship today, and where the scan is blind'],
     hand: 'The brief goes to leadership; the upgrade rows go to the engineers who ship them. A malicious package or an exploited internet-facing CVE prints the ir.py open command.' },
-  { id: 'web', label: 'Shipping a web app', sub: 'Before release, or in every pull request', skill: 'web-app-hardening', slash: '/web-app-hardening',
+  { id: 'web', label: 'Shipping a web app', sub: 'Before release, or in every pull request', more: ['../skills/web-app-hardening/explainer/index.html', 'The web-app-hardening explainer'], skill: 'web-app-hardening', slash: '/web-app-hardening',
     who: 'For AppSec and engineering leads.',
     cmds: ['python3 skills/web-app-hardening/scripts/scan.py --repo ~/code/app --out reports/web-scan.jsonl',
            'python3 skills/web-app-hardening/scripts/surface.py --repo ~/code/app --scan reports/web-scan.jsonl --format json --out reports/web-surface.json',
@@ -302,7 +320,7 @@ const ROUTES = [
     net: ['none', 'None by default. --deps sends package names and versions to OSV.dev; --tools downloads Semgrep\'s rule pack.'],
     get: ['A report ranked P0 to P3 with containment steps for P0s', 'A remediation plan (remediation-plan/v1) and a checked patch file', 'In the assistant: each finding confirmed with file:line evidence, and every route\'s authorization audited'],
     hand: 'The report to the team that owns the app; the plan to auto-remediate or an engineer.' },
-  { id: 'llm', label: 'Launching an AI agent or MCP server', sub: 'Tools, prompts, RAG, MCP configs', skill: 'llm-app-hardening', slash: '/llm-app-hardening',
+  { id: 'llm', label: 'Launching an AI agent or MCP server', sub: 'Tools, prompts, RAG, MCP configs', more: ['../skills/llm-app-hardening/explainer/index.html', 'The llm-app-hardening explainer'], skill: 'llm-app-hardening', slash: '/llm-app-hardening',
     who: 'For the teams building AI features.',
     cmds: ['python3 skills/llm-app-hardening/scripts/scan.py --repo ~/code/agent --out reports/llm-scan.jsonl',
            'python3 skills/llm-app-hardening/scripts/surface.py --repo ~/code/agent --scan reports/llm-scan.jsonl --out reports/llm-surface.json',
@@ -310,7 +328,7 @@ const ROUTES = [
     net: ['none', 'None by default. --deps sends lockfile package names and versions to OSV.dev. It never calls a model or starts an MCP server.'],
     get: ['Every agent\'s tools, what the model fills in, its exposure and blast radius, and the Lethal Trifecta check', 'A report mapped to the OWASP LLM and Agentic Top 10s, a plan and a checked patch', 'Under attack: an incident handoff that incident-response opens a case from'],
     hand: 'The report to the AI team; the incident handoff to the incident commander.' },
-  { id: 'ctr', label: 'Auditing Docker or Kubernetes', sub: 'Dockerfiles, Compose, manifests', skill: 'container-hardening', slash: '/container-hardening',
+  { id: 'ctr', label: 'Auditing Docker or Kubernetes', sub: 'Dockerfiles, Compose, manifests', more: ['../skills/container-hardening/explainer/index.html', 'The container-hardening explainer'], skill: 'container-hardening', slash: '/container-hardening',
     who: 'For platform, DevOps and AppSec engineers.',
     cmds: ['python3 skills/container-hardening/scripts/scan.py --repo ~/code/infra --out reports/ctr-scan.jsonl',
            'python3 skills/container-hardening/scripts/surface.py --repo ~/code/infra --scan reports/ctr-scan.jsonl --out reports/ctr-surface.json',
@@ -318,7 +336,7 @@ const ROUTES = [
     net: ['none', 'None by default. --image runs grype on a local image, which downloads its vulnerability database and CISA\'s KEV list.'],
     get: ['Each workload\'s exposure, posture and blast radius (host, cluster, cloud account)', 'Escape chains and the one setting that breaks each', 'A report, a plan and a patch for the mechanical fixes'],
     hand: 'The report to the platform team; the auto-safe fixes to auto-remediate.' },
-  { id: 'pq', label: 'Post-quantum readiness', sub: 'TLS, SSH, keys, tokens', skill: 'pq-migrate', slash: '/pq-migrate',
+  { id: 'pq', label: 'Post-quantum readiness', sub: 'TLS, SSH, keys, tokens', more: ['../skills/pq-migrate/explainer/index.html', 'The pq-migrate explainer'], skill: 'pq-migrate', slash: '/pq-migrate',
     who: 'For platform, infrastructure and AppSec engineers planning a migration.',
     cmds: ['python3 skills/pq-migrate/scripts/scan.py --repo ~/code/app --out reports/pq-scan.jsonl',
            'python3 skills/pq-migrate/scripts/surface.py --repo ~/code/app --scan reports/pq-scan.jsonl --out reports/pq-surface.json',
@@ -326,7 +344,7 @@ const ROUTES = [
     net: ['none', 'None by default. probe.py --probe connects to hosts you name; it lists them first and refuses private and metadata addresses unless told.'],
     get: ['The classical crypto that harvest-now-decrypt-later exposes today, ranked, each threshold citing one of 197 cookbooks', 'Hop chains that stay open while any hop is classical', 'A plan whose exact edits a person approves one at a time'],
     hand: 'The report to the platform team; committed keys or classically wrapped secrets go to incident-response as a handoff.' },
-  { id: 'ir', label: 'We\'re under attack', sub: 'Or something looks wrong right now', skill: 'incident-response', slash: '/incident-response',
+  { id: 'ir', label: 'We\'re under attack', sub: 'Or something looks wrong right now', more: ['../skills/incident-response/explainer/index.html', 'The incident-response explainer'], skill: 'incident-response', slash: '/incident-response',
     who: 'For the incident commander, the scribe and the IT team on the bridge.',
     cmds: ['python3 skills/incident-response/scripts/ir.py first-hour',
            'python3 skills/incident-response/scripts/ir.py open --id ACME-001 --company acme --severity P1 --type web-compromise --env web',
@@ -334,7 +352,7 @@ const ROUTES = [
     net: ['none', 'None. It reads only the files you name, and it never runs a cloud CLI or a command against your systems: it prints them for a person.'],
     get: ['The first-hour card, then the case file and timeline', 'A DO NOW / HOLD FOR MSP plan where every change waits for the IC\'s recorded approval', 'A sweep of exported logs, sitreps, and the MSP handoff package with evidence hashes'],
     hand: 'Sitreps to leadership; the handoff package to your MSP or IR firm. Run the hardening skill for the hit app in incident mode alongside.' },
-  { id: 'fleet', label: 'Rolling out across many repos', sub: 'A whole company, or a portfolio', skill: 'pipeline + auto-remediate', slash: '/auto-remediate',
+  { id: 'fleet', label: 'Rolling out across many repos', sub: 'A whole company, or a portfolio', more: ['https://github.com/chadbernick/security_skills/blob/main/skills/auto-remediate/README.md', 'The auto-remediate README'], skill: 'pipeline + auto-remediate', slash: '/auto-remediate',
     who: 'For engineering leads and platform teams clearing the mechanical fixes.',
     cmds: ['python3 pipeline/scripts/pipeline.py scan --company portfolio/acme.yaml --format md --out reports/acme-scan.md',
            'python3 pipeline/scripts/remediate.py plan --company portfolio/acme.yaml --offline',
@@ -356,7 +374,8 @@ function renderRoute(id) {
     h('div', { class: 'row' }, h('b', {}, 'From the shell'), h('div', { class: 'cmds' }, ...r.cmds.map(cmdLine))),
     h('div', { class: 'row' }, h('b', {}, 'Network'), h('div', { class: 'net' }, h('span', { class: 'dot', style: '--c:' + c }), h('span', {}, r.net[1]))),
     h('div', { class: 'row' }, h('b', {}, 'You get'), h('ul', {}, ...r.get.map(g => h('li', {}, g)))),
-    h('div', { class: 'row' }, h('b', {}, 'Hand it to'), h('div', {}, r.hand)));
+    h('div', { class: 'row' }, h('b', {}, 'Hand it to'), h('div', {}, r.hand)),
+    h('div', { class: 'row' }, h('b', {}, 'Learn more'), h('div', {}, h('a', { href: r.more[0] }, r.more[1]))));
   out.dataset.route = id;
 }
 function cmdLine(text) {

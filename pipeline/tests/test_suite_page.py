@@ -124,7 +124,46 @@ class PageSafety(unittest.TestCase):
         self.assertGreaterEqual(len(links), 6)
         for path in links:
             self.assertTrue((ROOT / path).exists(), path)
-        self.assertNotRegex(TEXT, r'href="\.\./')
+        # the one relative kind: an explainer, which the site build turns into /<skill>/
+        for rel in re.findall(r"""(?:href="|')(\.\./[^"']+)""", TEXT):
+            self.assertRegex(rel, r"^\.\./skills/[\w-]+/explainer/index\.html$")
+            self.assertTrue((PAGE.parent / rel).resolve().is_file(), rel)
+
+
+class SiteBuild(unittest.TestCase):
+    def test_the_site_builds_clean(self):
+        import importlib.util
+        import tempfile
+        spec = importlib.util.spec_from_file_location("build_site", ROOT / "docs" / "build_site.py")
+        bs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bs)
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "site"
+            self.assertEqual(bs.build(out), [])
+            skills = bs.explainers()
+            self.assertEqual(len(skills), 6)
+            home = (out / "index.html").read_text()
+            for sk in skills:
+                self.assertIn(f'href="{sk}/"', home)
+                page = (out / sk / "index.html").read_text()
+                self.assertIn('<a href="../">All skills</a>', page)
+                ups = set(re.findall(r'href="(\.\./[^"]*)"', page))
+                self.assertLessEqual(ups, {"../", "../images/favicon.svg"}, sk)  # home and the icon only
+            self.assertTrue((out / "images" / "favicon.svg").exists())
+
+    def test_the_check_catches_a_page_that_loads_from_elsewhere(self):
+        import importlib.util
+        import tempfile
+        spec = importlib.util.spec_from_file_location("build_site", ROOT / "docs" / "build_site.py")
+        bs = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bs)
+        with tempfile.TemporaryDirectory() as d:
+            site = Path(d)
+            (site / "index.html").write_text('<script src="https://cdn.example/x.js"></script><a href="gone/">x</a>')
+            problems = bs.check(site)
+            self.assertTrue(any("CSP" in x for x in problems))
+            self.assertTrue(any("another origin" in x for x in problems))
+            self.assertTrue(any("gone/" in x for x in problems))
 
 
 if __name__ == "__main__":

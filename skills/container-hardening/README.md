@@ -2,6 +2,8 @@
 
 An agent skill that finds the container and Kubernetes settings an attacker uses after landing code execution: container escape, credential theft and lateral movement. It reports a prioritized fix plan. It reads and reports; it never builds, pulls, runs or applies anything.
 
+**[Open the interactive explainer](https://chadbernick.github.io/security_skills/container-hardening/)**: a five-minute interactive walkthrough in your browser. From a clone it's `explainer/index.html`.
+
 Standard-library Python 3.11+. No Docker or kubectl needed.
 
 ![An exposed workload, the attacker's first commands, and the one setting that turns them into an escape](images/01_container_hardening_hero.png)

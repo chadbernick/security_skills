@@ -3,6 +3,8 @@
 > **Run a confirmed security incident from the first hour to lessons learned, with your own team, until your MSP or IR firm takes over.**
 > Run the skill in your agentic coding tool of choice, including Claude Code, Kiro, Codex and Pi, or run the CLI on its own.
 
+**[Open the interactive explainer](https://chadbernick.github.io/security_skills/incident-response/)**: a five-minute interactive walkthrough in your browser. From a clone it's `explainer/index.html`.
+
 <p align="center">
   <img src="images/01_incident_response_hero.svg" alt="Your team runs commands and approves; the skill keeps the case, sweeps exported logs, prints the next safe step and refuses unsafe ones; your MSP or IR firm receives a handoff package with evidence hashes" width="880">
 </p>
@@ -40,7 +42,7 @@ Install it **before** you need it. The Day-0 profile (contacts, MSP hotline, ins
 
 ### See it first
 
-Open [`explainer/index.html`](explainer/index.html) in a browser for a five-minute interactive tour: the gap between "we're hit" and "the MSP is on the case", the DO NOW and HOLD FOR MSP board, a simulator of the safety gates, and a replay of a drill sweep. The page is self-contained and makes no network requests.
+Open the [explainer](https://chadbernick.github.io/security_skills/incident-response/) (or [`explainer/index.html`](explainer/index.html) from a clone) for a five-minute interactive tour: the gap between "we're hit" and "the MSP is on the case", the DO NOW and HOLD FOR MSP board, a simulator of the safety gates, and a replay of a drill sweep. The page is self-contained and makes no network requests.
 
 ---
 

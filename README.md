@@ -9,16 +9,16 @@ The skills were built for a holding company rolling security practice out to its
 
 ## Start here: the suite guide
 
-<a href="docs/index.html"><img src="docs/images/guide-banner.png" alt="The suite guide's router: pick your situation, such as launching an AI agent or MCP server, and get the skill to run, its slash command, the shell commands, what leaves your machine, what you get, and who to hand it to"></a>
+<a href="https://chadbernick.github.io/security_skills/"><img src="docs/images/guide-banner.png" alt="The suite guide's router: pick your situation, such as launching an AI agent or MCP server, and get the skill to run, its slash command, the shell commands, what leaves your machine, what you get, and who to hand it to"></a>
 
-**[Open the suite guide (`docs/index.html`)](docs/index.html)**: one interactive page that answers, in about five minutes, the questions people ask first:
+**[Open the suite guide](https://chadbernick.github.io/security_skills/)**: one interactive page that answers, in about five minutes, the questions people ask first:
 
 - **Is it safe to run?** What the skills never do, what they install (nothing), and what leaves your machine.
 - **Which one do I run first?** Pick your situation (a weekly CVE review, shipping a web app, launching an AI agent, auditing Docker or Kubernetes, post-quantum readiness, an attack in progress, a rollout across many repos) and get the exact command, its network footprint, and what you'll hand your team or your MSP.
 - **How do the skills connect?** Click any skill to see what it reads and what it hands on.
 - **Who has to say yes?** Toggle a malicious package or planted AI instructions and watch auto-remediate's four approval lanes lock.
 
-The page is a single file with no scripts or styles from anywhere else, and it makes no network requests. GitHub shows HTML files as source, so open it from your clone: `open docs/index.html` on macOS, `xdg-open docs/index.html` on Linux, or double-click it.
+Each skill also has its own interactive explainer on the same site: [cve-triage](https://chadbernick.github.io/security_skills/cve-triage/), [web-app-hardening](https://chadbernick.github.io/security_skills/web-app-hardening/), [llm-app-hardening](https://chadbernick.github.io/security_skills/llm-app-hardening/), [container-hardening](https://chadbernick.github.io/security_skills/container-hardening/), [pq-migrate](https://chadbernick.github.io/security_skills/pq-migrate/) and [incident-response](https://chadbernick.github.io/security_skills/incident-response/). Every page is a single file that loads nothing from anywhere else and makes no network requests, so the same pages work offline from a clone: `docs/index.html` and `skills/<skill>/explainer/index.html`.
 
 ---
 
@@ -130,6 +130,7 @@ security_skills/
 ├── .gitignore                    # reports/, incidents/, pipeline state, company configs, local profiles and caches
 ├── .claude/skills/               # links to skills/ for Claude Code discovery
 ├── .github/workflows/tests.yml   # CI: every suite on Python 3.11 and 3.13, and the offline demo
+├── .github/workflows/pages.yml   # publishes the site to GitHub Pages after its tests pass
 ├── skills/
 │   ├── cve-triage/               # see its README
 │   ├── web-app-hardening/        # see its README
@@ -142,7 +143,8 @@ security_skills/
 ├── portfolio/example-company.yaml # the company config template, pointed at the generated demo repos
 ├── docs/
 │   ├── REMEDIATION-HANDOFF.md    # the contract between the scanning skills and auto-remediate
-│   ├── index.html                # the suite guide: where to start, interactive
+│   ├── index.html                # the suite guide, the site's home page
+│   ├── build_site.py             # builds the GitHub Pages site: the guide plus every explainer
 │   ├── FACTORY.md                # the factory's design
 │   └── images/                   # the suite diagram and the script that draws it
 ├── factory/                      # workflows as code-sequenced phases (see its README)
@@ -163,7 +165,7 @@ python3 -m unittest discover -s skills/llm-app-hardening/tests   # 203 tests
 python3 -m unittest discover -s skills/container-hardening/tests # 93 tests
 python3 -m unittest discover -s skills/pq-migrate/tests          # 118 tests
 python3 -m unittest discover -s skills/incident-response/tests   # 128 tests
-python3 -m unittest discover -s pipeline/tests                   # 131 tests
+python3 -m unittest discover -s pipeline/tests                   # 133 tests
 python3 -m unittest discover -s factory/tests                    # 40 tests
 ```
 

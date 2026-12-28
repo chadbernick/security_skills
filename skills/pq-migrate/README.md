@@ -2,6 +2,8 @@
 
 An agent skill that finds the classical cryptography (RSA and elliptic curves) a repo, a machine and its services still depend on, ranks it by what harvest-now-decrypt-later exposes today, proves what goes over the wire, and hands a person or an auto-remediation tool an ordered plan with the exact edits a person approves.
 
+**[Open the interactive explainer](https://chadbernick.github.io/security_skills/pq-migrate/)**: a five-minute interactive walkthrough in your browser. From a clone it's `explainer/index.html`.
+
 Standard-library Python 3.11+. The 197 technology cookbooks are vendored from [disler/post-quantum-cryptography-migrator](https://github.com/disler/post-quantum-cryptography-migrator) (MIT, see UPSTREAM.md); the engine around them is this suite's.
 
 ![The explainer's opening: the math that protects the internet is running out of time](images/01_pq_migrate_hero.png)
